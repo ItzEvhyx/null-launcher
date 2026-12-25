@@ -52,11 +52,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -123,7 +125,7 @@ fun TopWidgetPager(
             state = pagerState,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(128.dp),
+                .height(208.dp),
         ) { page ->
             when (page) {
                 0 -> {
@@ -139,21 +141,39 @@ fun TopWidgetPager(
                     )
                 }
                 1 -> {
-                    RealVinylLyricsWidget(
-                        mediaState = mediaState,
-                        albumArt = albumArt,
-                        onTapWidget = onToggleMediaPlay,
-                    )
+                    // Keep Music Player at its original compact 128dp height (do NOT scale up!)
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        RealVinylLyricsWidget(
+                            mediaState = mediaState,
+                            albumArt = albumArt,
+                            onTapWidget = onToggleMediaPlay,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(128.dp),
+                        )
+                    }
                 }
                 else -> {
-                    GitHubContributionsWidget(
-                        data = githubContributions,
-                        onTap = onTapGitHub,
-                        onLongPress = {
-                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            onLongPressGitHub()
-                        },
-                    )
+                    // Keep GitHub Contributions widget at its original compact 128dp height (do NOT scale up!)
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        GitHubContributionsWidget(
+                            data = githubContributions,
+                            onTap = onTapGitHub,
+                            onLongPress = {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                onLongPressGitHub()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(128.dp),
+                        )
+                    }
                 }
             }
         }
@@ -433,43 +453,43 @@ private fun ClockStyleRenderer(
 
     when (style) {
         ClockStyle.MINIMAL -> {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "$hPlain:$mm",
                     color = NullColors.InkPrimary,
                     fontWeight = FontWeight.Light,
-                    fontSize = 64.sp,
-                    lineHeight = 68.sp,
-                    letterSpacing = (-2.2).sp,
+                    fontSize = 86.sp,
+                    lineHeight = 90.sp,
+                    letterSpacing = (-3.0).sp,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    Text(text = "$dateShort  ·", color = NullColors.InkSecondary, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
+                    Text(text = "$dateShort  ·", color = NullColors.InkSecondary, fontWeight = FontWeight.Medium, fontSize = 15.5.sp)
                     WeatherInlineChip(weather)
                 }
             }
         }
 
         ClockStyle.SPLIT_FLAP -> {
-            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     listOf(hPadded, mm).forEach { digits ->
                         Box(
                             modifier = Modifier
-                                .size(width = 86.dp, height = 78.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .size(width = 112.dp, height = 104.dp)
+                                .clip(RoundedCornerShape(16.dp))
                                 .background(NullColors.Obsidian850)
-                                .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(14.dp)),
+                                .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(16.dp)),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = digits,
                                 color = NullColors.PureWhite,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 48.sp,
-                                letterSpacing = (-1).sp,
+                                fontSize = 62.sp,
+                                letterSpacing = (-1.2).sp,
                             )
                             Box(
                                 modifier = Modifier
@@ -482,22 +502,22 @@ private fun ClockStyleRenderer(
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    Text(text = "$dateUpper  ·", color = NullColors.InkSecondary, fontFamily = NullFonts.Mono, fontSize = 11.sp)
+                    Text(text = "$dateUpper  ·", color = NullColors.InkSecondary, fontFamily = NullFonts.Mono, fontSize = 13.sp)
                     WeatherInlineChip(weather, compactMono = true)
                 }
             }
         }
 
         ClockStyle.DOT_MATRIX -> {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                DotMatrixTimeDisplay(hh = hPadded, mm = mm, widthDp = 200.dp, heightDp = 58.dp, cellPx = 11f, dotRadius = 3.4f)
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                DotMatrixTimeDisplay(hh = hPadded, mm = mm, widthDp = 264.dp, heightDp = 76.dp, cellPx = 14.5f, dotRadius = 4.6f)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    Text(text = "$dateUpper  ·", color = NullColors.InkSecondary, fontFamily = NullFonts.Mono, fontSize = 11.sp)
+                    Text(text = "$dateUpper  ·", color = NullColors.InkSecondary, fontFamily = NullFonts.Mono, fontSize = 13.sp)
                     WeatherInlineChip(weather, compactMono = true)
                 }
             }
@@ -505,34 +525,34 @@ private fun ClockStyleRenderer(
 
         ClockStyle.EDITORIAL -> {
             val hourWord = hourToWord(time.hour)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text(
                         text = hourWord,
                         color = NullColors.PureWhite,
                         fontFamily = NullFonts.Serif,
                         fontStyle = FontStyle.Italic,
-                        fontSize = 44.sp,
+                        fontSize = 58.sp,
                     )
                     Text(
                         text = mm,
                         color = NullColors.InkSecondary,
                         fontWeight = FontWeight.Light,
-                        fontSize = 34.sp,
-                        modifier = Modifier.padding(bottom = 4.dp),
+                        fontSize = 44.sp,
+                        modifier = Modifier.padding(bottom = 5.dp),
                     )
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     Text(
                         text = date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH)) + "  ·",
                         color = NullColors.InkSecondary,
-                        fontSize = 13.sp,
+                        fontSize = 15.sp,
                     )
                     WeatherInlineChip(weather)
                 }
@@ -540,20 +560,20 @@ private fun ClockStyleRenderer(
         }
 
         ClockStyle.SWISS_TALL -> {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "$hPlain:$mm",
                     color = NullColors.PureWhite,
                     fontWeight = FontWeight.Black,
-                    fontSize = 68.sp,
-                    lineHeight = 68.sp,
-                    letterSpacing = (-3.2).sp,
+                    fontSize = 90.sp,
+                    lineHeight = 90.sp,
+                    letterSpacing = (-3.8).sp,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    Text(text = "$dateUpper  ·", color = NullColors.InkSecondary, fontFamily = NullFonts.Mono, fontSize = 11.sp, letterSpacing = 1.sp)
+                    Text(text = "$dateUpper  ·", color = NullColors.InkSecondary, fontFamily = NullFonts.Mono, fontSize = 13.sp, letterSpacing = 1.sp)
                     WeatherInlineChip(weather, compactMono = true)
                 }
             }
@@ -562,12 +582,12 @@ private fun ClockStyleRenderer(
         ClockStyle.RADIAL -> {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                RadialClockDial(text = "$hPlain:$mm", dialSize = 98.dp, fontSizeSp = 17f)
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(text = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)), color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
-                    Text(text = date.format(DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH)), color = NullColors.InkSecondary, fontSize = 13.5.sp)
+                RadialClockDial(text = "$hPlain:$mm", dialSize = 132.dp, fontSizeSp = 22f)
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Text(text = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)), color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 21.sp)
+                    Text(text = date.format(DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH)), color = NullColors.InkSecondary, fontSize = 16.sp)
                     WeatherInlineChip(weather)
                 }
             }
@@ -576,28 +596,28 @@ private fun ClockStyleRenderer(
         ClockStyle.SERIF_STACK -> {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy((-8).dp)) {
-                    Text(text = hPadded, color = NullColors.PureWhite, fontFamily = NullFonts.Serif, fontSize = 48.sp, lineHeight = 46.sp)
-                    Text(text = mm, color = NullColors.InkSecondary, fontFamily = NullFonts.Serif, fontSize = 48.sp, lineHeight = 46.sp)
+                Column(verticalArrangement = Arrangement.spacedBy((-10).dp)) {
+                    Text(text = hPadded, color = NullColors.PureWhite, fontFamily = NullFonts.Serif, fontSize = 64.sp, lineHeight = 62.sp)
+                    Text(text = mm, color = NullColors.InkSecondary, fontFamily = NullFonts.Serif, fontSize = 64.sp, lineHeight = 62.sp)
                 }
-                Box(modifier = Modifier.width(1.dp).height(68.dp).background(NullColors.BorderGlassStrong))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(text = dateShort, color = NullColors.PureWhite, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
+                Box(modifier = Modifier.width(1.dp).height(94.dp).background(NullColors.BorderGlassStrong))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(text = dateShort, color = NullColors.PureWhite, fontWeight = FontWeight.Medium, fontSize = 16.5.sp)
                     WeatherInlineChip(weather)
                 }
             }
         }
 
         ClockStyle.WEEK_STRIP -> {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text(text = "$hPlain:$mm", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 46.sp, lineHeight = 48.sp)
-                    Box(modifier = Modifier.padding(bottom = 7.dp)) { WeatherInlineChip(weather) }
+                    Text(text = "$hPlain:$mm", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 64.sp, lineHeight = 66.sp)
+                    Box(modifier = Modifier.padding(bottom = 10.dp)) { WeatherInlineChip(weather) }
                 }
                 val days = listOf(
                     DayOfWeek.MONDAY to "M",
@@ -608,12 +628,12 @@ private fun ClockStyleRenderer(
                     DayOfWeek.SATURDAY to "S",
                     DayOfWeek.SUNDAY to "S",
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     days.forEach { (dow, label) ->
                         val isToday = dow == date.dayOfWeek
                         Box(
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(if (isToday) NullColors.PureWhite else Color.White.copy(alpha = 0.08f)),
                             contentAlignment = Alignment.Center,
@@ -623,15 +643,15 @@ private fun ClockStyleRenderer(
                                 color = if (isToday) NullColors.PureBlack else NullColors.InkSecondary,
                                 fontFamily = NullFonts.Mono,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 10.5.sp,
+                                fontSize = 11.5.sp,
                             )
                         }
                     }
                     Text(
                         text = date.format(DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)),
                         color = NullColors.InkSecondary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(start = 3.dp),
+                        fontSize = 13.5.sp,
+                        modifier = Modifier.padding(start = 4.dp),
                     )
                 }
             }
@@ -877,8 +897,9 @@ fun RealVinylLyricsWidget(
                     .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(5.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                // Only show artwork when music is actively playing; stay completely empty when idle
-                if (mediaState.isPlaying && albumArt != null) {
+                // Show artwork when actively playing or paused on an active track; stay completely empty when idle
+                val hasTrack = mediaState.isPlaying || (mediaState.hasActiveSession && mediaState.title.isNotBlank())
+                if (hasTrack && albumArt != null) {
                     Image(
                         bitmap = albumArt,
                         contentDescription = mediaState.title,
@@ -890,7 +911,15 @@ fun RealVinylLyricsWidget(
             }
         }
 
-        if (!mediaState.isPlaying) {
+        val hasActiveTrack = mediaState.isPlaying || (mediaState.hasActiveSession && mediaState.title.isNotBlank())
+        val lyricShadow = remember {
+            Shadow(
+                color = Color.Black.copy(alpha = 0.78f),
+                offset = Offset(0f, 1.5f),
+                blurRadius = 8f,
+            )
+        }
+        if (!hasActiveTrack) {
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
@@ -899,17 +928,18 @@ fun RealVinylLyricsWidget(
                 Icon(
                     imageVector = Icons.Rounded.MusicNote,
                     contentDescription = null,
-                    tint = NullColors.InkSecondary,
+                    tint = Color.White.copy(alpha = 0.82f),
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
                     text = "Nothing is playing right now",
-                    color = NullColors.InkSecondary,
+                    color = Color.White.copy(alpha = 0.84f),
                     fontFamily = NullFonts.Serif,
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(shadow = lyricShadow),
                 )
             }
         } else {
@@ -931,16 +961,18 @@ fun RealVinylLyricsWidget(
                         fontSize = 15.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(shadow = lyricShadow),
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (mediaState.artist.isNotBlank()) {
                         Text(
                             text = mediaState.artist,
-                            color = NullColors.InkSecondary,
+                            color = Color.White.copy(alpha = 0.82f),
                             fontFamily = NullFonts.Serif,
                             fontSize = 11.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(shadow = lyricShadow),
                         )
                     }
                 }
@@ -956,9 +988,9 @@ fun RealVinylLyricsWidget(
                         Text(
                             text = line,
                             color = when (idx) {
-                                0 -> NullColors.InkPrimary.copy(alpha = 0.94f)
-                                1 -> NullColors.InkSecondary.copy(alpha = 0.82f)
-                                else -> NullColors.InkTertiary
+                                0 -> NullColors.PureWhite.copy(alpha = 0.96f)
+                                1 -> Color.White.copy(alpha = 0.82f)
+                                else -> Color.White.copy(alpha = 0.68f)
                             },
                             fontFamily = NullFonts.Serif,
                             fontSize = when (idx) {
@@ -969,6 +1001,7 @@ fun RealVinylLyricsWidget(
                             lineHeight = 16.5.sp,
                             maxLines = if (idx == 0) 2 else 1,
                             overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(shadow = lyricShadow),
                         )
                     }
                 } else {
@@ -979,15 +1012,16 @@ fun RealVinylLyricsWidget(
                         Icon(
                             imageVector = Icons.Rounded.MusicNote,
                             contentDescription = null,
-                            tint = NullColors.InkTertiary,
+                            tint = Color.White.copy(alpha = 0.72f),
                             modifier = Modifier.size(13.dp),
                         )
                         Text(
                             text = "Syncing lyrics…",
-                            color = NullColors.InkTertiary,
+                            color = Color.White.copy(alpha = 0.76f),
                             fontFamily = NullFonts.Serif,
                             fontSize = 12.sp,
                             maxLines = 1,
+                            style = TextStyle(shadow = lyricShadow),
                         )
                     }
                 }

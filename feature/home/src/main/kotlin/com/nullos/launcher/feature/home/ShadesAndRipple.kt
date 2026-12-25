@@ -1734,7 +1734,7 @@ private fun UpgradedControlCenterContent(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (mediaState.isPlaying && albumArt != null) {
+                if ((mediaState.isPlaying || mediaState.hasActiveSession) && albumArt != null) {
                     Image(
                         bitmap = albumArt,
                         contentDescription = mediaState.title,

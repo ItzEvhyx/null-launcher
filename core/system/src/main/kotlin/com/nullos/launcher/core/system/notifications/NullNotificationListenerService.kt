@@ -106,26 +106,37 @@ object NotificationStore {
     }
 
     /**
-     * Opens the notification's contentIntent with Android 14/15 BAL opt-in,
-     * falling back directly to launching the source app package if the PendingIntent is absent or rejected.
+     * Opens the notification's contentIntent with Android 14/15 BAL allow-always opt-in.
+     * For non-Activity PendingIntents (e.g. Meta/Messenger/FB/IG startService or broadcast trampolines
+     * blocked by Android 15 BAL for non-SystemUI listeners), sends the PendingIntent AND directly
+     * launches the source app so tapping ANY notification reliably opens its app.
      */
     fun open(context: Context, key: String): Boolean {
         val (pi, pkg) = synchronized(contentIntentsByKey) {
             contentIntentsByKey[key] to packageByKey[key]
         }
-        val sent = if (pi != null) {
-            runCatching {
+        val resolvedPkg = pkg ?: _notifications.value.firstOrNull { it.key == key }?.packageName
+
+        if (pi != null) {
+            val isActivityIntent = runCatching { pi.isActivity }.getOrDefault(false)
+            val sent = runCatching {
                 sendPendingIntentWithBal(context, pi, null)
                 true
             }.getOrDefault(false)
-        } else false
 
-        if (sent) return true
+            // If it was a direct Activity PendingIntent and succeeded, the app is already opening!
+            if (sent && isActivityIntent) {
+                return true
+            }
+        }
 
-        val resolvedPkg = pkg ?: _notifications.value.firstOrNull { it.key == key }?.packageName ?: return false
+        // Fallback (or guaranteed launch after service/broadcast trampoline PendingIntent): open the source app directly!
+        if (resolvedPkg.isNullOrBlank()) return false
         return runCatching {
             val launch = context.packageManager.getLaunchIntentForPackage(resolvedPkg)
-                ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ?.apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                }
                 ?: return false
             context.startActivity(launch)
             true
@@ -168,7 +179,15 @@ object NotificationStore {
         pi: PendingIntent,
         fillIn: Intent?,
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            val opts = ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                )
+                .toBundle()
+            pi.send(context, 0, fillIn, null, null, null, opts)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            @Suppress("DEPRECATION")
             val opts = ActivityOptions.makeBasic()
                 .setPendingIntentBackgroundActivityStartMode(
                     ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED

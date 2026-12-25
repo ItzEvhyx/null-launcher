@@ -121,6 +121,7 @@ import kotlin.math.roundToInt
 @Composable
 fun WaveAlphabetScrubberOverlay(
     alphabetIndex: AlphabetIndex,
+    pinnedDockApps: List<AppEntry>,
     initialActiveIndex: Int = 0,
     externalRootTouchY: Float?,
     getCachedIcon: (ComponentKey) -> ImageBitmap?,
@@ -212,28 +213,49 @@ fun WaveAlphabetScrubberOverlay(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 24.dp, end = 96.dp, top = 26.dp, bottom = 84.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(top = 12.dp, bottom = 84.dp),
         ) {
-            Text(
-                text = activeLetter.toString(),
-                color = NullColors.PureWhite,
-                fontWeight = FontWeight.Light,
-                fontSize = 46.sp,
-            )
+            // Dedicated Top Pinned Dock Row (Camera · AI Gallery · Phone · Messages) spanning full width above letter!
+            if (pinnedDockApps.isNotEmpty()) {
+                PinnedDockAppsRow(
+                    apps = pinnedDockApps,
+                    getCachedIcon = getCachedIcon,
+                    loadIcon = loadIcon,
+                    onLaunchApp = onLaunchApp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .padding(bottom = 18.dp),
+                )
+            }
 
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-                contentPadding = PaddingValues(vertical = 4.dp),
-                modifier = Modifier.weight(1f),
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, end = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                items(bucketApps, key = { it.key.stableId }) { app ->
-                    TactileLaunchAppRow(
-                        app = app,
-                        getCachedIcon = getCachedIcon,
-                        loadIcon = loadIcon,
-                        onLaunch = { anchorView, bounds -> onLaunchApp(app.key, anchorView, bounds) },
-                    )
+                Text(
+                    text = activeLetter.toString(),
+                    color = NullColors.PureWhite,
+                    fontWeight = FontWeight.Light,
+                    fontSize = 46.sp,
+                )
+
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    items(bucketApps, key = { it.key.stableId }) { app ->
+                        TactileLaunchAppRow(
+                            app = app,
+                            getCachedIcon = getCachedIcon,
+                            loadIcon = loadIcon,
+                            onLaunch = { anchorView, bounds -> onLaunchApp(app.key, anchorView, bounds) },
+                        )
+                    }
                 }
             }
         }
@@ -251,7 +273,7 @@ fun WaveAlphabetScrubberOverlay(
                     .graphicsLayer {
                         val step = railHeightPxState.floatValue / letters.size.coerceAtLeast(1)
                         val touchY = localTouchYState.value ?: ((activeIndex + 0.5f) * step)
-                        translationY = (railTopInRootState.floatValue + touchY - 120f).coerceAtLeast(24f)
+                        translationY = (railTopInRootState.floatValue + touchY - 120f).coerceAtLeast(100f)
                     }
                     .size(44.dp)
                     .clip(CircleShape)
@@ -270,10 +292,10 @@ fun WaveAlphabetScrubberOverlay(
 
         Column(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight(0.76f)
+                .align(Alignment.TopEnd)
+                .fillMaxHeight()
                 .width(72.dp)
-                .padding(end = 10.dp)
+                .padding(top = if (pinnedDockApps.isNotEmpty()) 104.dp else 44.dp, bottom = 86.dp, end = 10.dp)
                 .onGloballyPositioned { coords ->
                     railTopInRootState.floatValue = coords.positionInRoot().y
                     railHeightPxState.floatValue = coords.size.height.toFloat().coerceAtLeast(1f)
@@ -382,6 +404,7 @@ fun WaveAlphabetScrubberOverlay(
 @Composable
 fun HybridSearchOverlay(
     allApps: List<AppEntry>,
+    pinnedDockApps: List<AppEntry>,
     defaultBrowser: BrowserApp?,
     getCachedIcon: (ComponentKey) -> ImageBitmap?,
     loadIcon: suspend (ComponentKey) -> ImageBitmap?,
@@ -525,6 +548,18 @@ fun HybridSearchOverlay(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (query.isBlank() && pinnedDockApps.isNotEmpty()) {
+                PinnedDockAppsRow(
+                    apps = pinnedDockApps,
+                    getCachedIcon = getCachedIcon,
+                    loadIcon = loadIcon,
+                    onLaunchApp = onLaunchApp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                )
+            }
+
             if (result.openNullSettingsHint) {
                 Row(
                     modifier = Modifier
@@ -744,6 +779,133 @@ fun HybridSearchOverlay(
                     },
             )
         }
+    }
+}
+
+/**
+ * Scaled-up 4-icon horizontal Pinned Dock Row (Camera · AI Gallery · Phone · Messages)
+ * spanning full width above the active letter / search results with generous balanced gaps
+ * and tactile press/pop + ClipReveal launch feedback.
+ */
+@Composable
+private fun PinnedDockAppsRow(
+    apps: List<AppEntry>,
+    getCachedIcon: (ComponentKey) -> ImageBitmap?,
+    loadIcon: suspend (ComponentKey) -> ImageBitmap?,
+    onLaunchApp: (ComponentKey, View?, Rect?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        apps.take(4).forEach { app ->
+            PinnedDockIconButton(
+                app = app,
+                getCachedIcon = getCachedIcon,
+                loadIcon = loadIcon,
+                onLaunch = { anchorView, bounds -> onLaunchApp(app.key, anchorView, bounds) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PinnedDockIconButton(
+    app: AppEntry,
+    getCachedIcon: (ComponentKey) -> ImageBitmap?,
+    loadIcon: suspend (ComponentKey) -> ImageBitmap?,
+    onLaunch: (View, Rect?) -> Unit,
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    var bmp by remember(app.key.stableId) { mutableStateOf(getCachedIcon(app.key)) }
+    if (bmp == null) {
+        LaunchedEffect(app.key.stableId) { bmp = loadIcon(app.key) }
+    }
+    var iconBounds by remember(app.key.stableId) { mutableStateOf<Rect?>(null) }
+
+    val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val pressProgressState = animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 780f),
+        label = "dockPressProg",
+    )
+    val iconScaleState = animateFloatAsState(
+        targetValue = if (isPressed) 0.86f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 780f),
+        label = "dockIconPress",
+    )
+    val launchPop = remember { Animatable(1f) }
+    val highlightAlpha = remember { Animatable(0f) }
+
+    Box(
+        modifier = Modifier
+            .size(66.dp)
+            .onGloballyPositioned { coords ->
+                val win = coords.boundsInWindow()
+                val loc = IntArray(2)
+                view.getLocationOnScreen(loc)
+                iconBounds = Rect(
+                    (win.left + loc[0]).roundToInt(),
+                    (win.top + loc[1]).roundToInt(),
+                    (win.right + loc[0]).roundToInt(),
+                    (win.bottom + loc[1]).roundToInt(),
+                )
+            }
+            .graphicsLayer {
+                val s = iconScaleState.value * launchPop.value
+                scaleX = s
+                scaleY = s
+            }
+            .clip(CircleShape)
+            .background(Color(0x9E141416))
+            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+            .drawWithContent {
+                val p = pressProgressState.value
+                val h = highlightAlpha.value
+                val fillAlpha = (p * 0.22f + h * 0.28f).coerceIn(0f, 0.42f)
+                if (fillAlpha > 0.004f) {
+                    drawCircle(Color.White.copy(alpha = fillAlpha))
+                }
+                drawContent()
+                val ringAlpha = (p * 0.80f).coerceAtLeast(h * 0.94f)
+                if (ringAlpha > 0.01f) {
+                    val strokePx = 1.8.dp.toPx()
+                    drawCircle(
+                        color = Color.White.copy(alpha = ringAlpha),
+                        radius = (size.minDimension - strokePx) * 0.5f,
+                        style = Stroke(width = strokePx),
+                    )
+                }
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+            ) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                scope.launch {
+                    launchPop.snapTo(1.15f)
+                    launchPop.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 620f))
+                }
+                scope.launch {
+                    highlightAlpha.snapTo(1f)
+                    highlightAlpha.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+                }
+                scope.launch {
+                    delay(28L)
+                    onLaunch(view, iconBounds)
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        MonochromeCircleAppIcon(
+            bitmap = bmp,
+            fallbackLetter = app.displayLabel,
+            size = 54.dp,
+        )
     }
 }
 

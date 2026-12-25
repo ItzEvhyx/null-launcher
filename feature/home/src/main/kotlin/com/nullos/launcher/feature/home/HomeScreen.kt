@@ -143,6 +143,7 @@ data class NullHomeUiState(
     val preferences: NullPreferences,
     val allApps: List<AppEntry>,
     val favorites: List<AppEntry>,
+    val pinnedDockApps: List<AppEntry>,
     val alphabetIndex: AlphabetIndex,
     val weather: WeatherSnapshot,
     val mediaState: MediaState,
@@ -434,9 +435,9 @@ fun NullHomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp),
                 ) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
 
-                // Zone 1: 3-Page Swipeable Top Widget Pager (Clock · Vinyl & Lyrics · GitHub Contributions)
+                // Zone 1: 3-Page Swipeable Top Widget Pager (Scaled-Up Clock · Compact Vinyl & Lyrics · Compact GitHub)
                 TopWidgetPager(
                     clockStyle = state.preferences.clockStyle,
                     use24HourClock = state.preferences.use24HourClock,
@@ -462,7 +463,7 @@ fun NullHomeScreen(
                     onLongPressGitHub = { activeSheet = ActiveSheet.EDIT_GITHUB },
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
                 // Zone 2: Uncontained Auto-Quoted Pure-White Times New Roman Quote
                 Text(
@@ -479,9 +480,9 @@ fun NullHomeScreen(
                         .padding(vertical = 4.dp),
                 )
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
-                // Zone 3: Scaled Favorites Waterfall (up to 9 apps · tactile icon launch + hold & drag vertically to reorder!)
+                // Zone 3: Scaled Favorites Waterfall (capped at 6 apps · pushed comfortably down by Clock widget!)
                 val notifCountsByPkg = remember(state.notifications) {
                     state.notifications
                         .filter { !it.isOngoing }
@@ -806,6 +807,7 @@ private fun NullHomeOverlaysHost(
     ) {
         WaveAlphabetScrubberOverlay(
             alphabetIndex = state.alphabetIndex,
+            pinnedDockApps = state.pinnedDockApps,
             initialActiveIndex = waveInitialIndex,
             externalRootTouchY = edgeScrubRootY,
             getCachedIcon = actions.getCachedIcon,
@@ -832,6 +834,7 @@ private fun NullHomeOverlaysHost(
     ) {
         HybridSearchOverlay(
             allApps = state.allApps,
+            pinnedDockApps = state.pinnedDockApps,
             defaultBrowser = defaultBrowser,
             getCachedIcon = actions.getCachedIcon,
             loadIcon = actions.loadIcon,

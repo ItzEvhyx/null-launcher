@@ -380,7 +380,7 @@ fun StillBreathWelcomeScreen(
 }
 
 /**
- * UX-03 · Pick Favorites (A–Z Checklist · Max 9 · Keyboard-Aware Drag-to-Reorder Selected Tray).
+ * UX-03 · Pick Favorites (A–Z Checklist · Max 6 · Keyboard-Aware Drag-to-Reorder Selected Tray).
  */
 @Composable
 fun PickFavoritesScreen(

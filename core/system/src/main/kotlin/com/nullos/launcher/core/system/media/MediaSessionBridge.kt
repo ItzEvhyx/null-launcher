@@ -8,6 +8,8 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -44,8 +46,11 @@ class MediaSessionBridge @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
     private val mediaManager = context.getSystemService(MediaSessionManager::class.java)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
     private var activeController: MediaController? = null
+    @Volatile
     private var sessionsListenerRegistered = false
 
     private val lyricsCache = ConcurrentHashMap<String, CachedLyrics>()
@@ -69,15 +74,18 @@ class MediaSessionBridge @Inject constructor(
     }
 
     init {
-        // Mirror NotificationStore album art updates (handles Spotify Android 15 artwork seamlessly)
+        // Mirror NotificationStore album art updates & auto-attach when media notifications appear
         scope.launch {
             NotificationStore.mediaArtworkByPackage.collect { map ->
                 val pkg = _mediaState.value.packageName
                 if (pkg.isNotBlank() && _albumArt.value == null) {
                     map[pkg]?.let { _albumArt.value = it }
+                } else if (activeController == null && map.isNotEmpty()) {
+                    refreshActiveSession()
                 }
             }
         }
+        refreshActiveSession()
     }
 
     fun refreshActiveSession() {
@@ -85,7 +93,8 @@ class MediaSessionBridge @Inject constructor(
         runCatching {
             val listenerComponent = ComponentName(context, NullNotificationListenerService::class.java)
             if (!sessionsListenerRegistered) {
-                mediaManager.addOnActiveSessionsChangedListener(sessionsChangedListener, listenerComponent)
+                // MUST pass mainHandler so calling from Dispatchers.IO never throws "Can't create handler without Looper"!
+                mediaManager.addOnActiveSessionsChangedListener(sessionsChangedListener, listenerComponent, mainHandler)
                 sessionsListenerRegistered = true
             }
             val controllers = mediaManager.getActiveSessions(listenerComponent)
@@ -104,7 +113,8 @@ class MediaSessionBridge @Inject constructor(
         if (picked?.sessionToken != activeController?.sessionToken) {
             activeController?.unregisterCallback(controllerCallback)
             activeController = picked
-            activeController?.registerCallback(controllerCallback)
+            // Pass mainHandler explicitly so callback registration works cleanly from any thread
+            activeController?.registerCallback(controllerCallback, mainHandler)
         }
         publishFromController(picked)
     }

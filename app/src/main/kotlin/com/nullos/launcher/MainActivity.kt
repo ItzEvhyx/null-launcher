@@ -299,6 +299,10 @@ class MainActivity : ComponentActivity() {
                     onOpenQrScanner = ::launchBuiltInQrScanner,
                     onToggleBluetooth = ::toggleBluetoothDirectlyOrPrompt,
                     onToggleScreenRecorder = ::toggleNativeScreenRecorder,
+                    onOpenNotification = { key -> viewModel.openNotification(key, this@MainActivity) },
+                    onTriggerNotificationAction = { key, idx, reply ->
+                        viewModel.triggerNotificationAction(key, idx, reply, this@MainActivity)
+                    },
                     onImmersiveStatusBarChanged = ::applyImmersiveStatusBar,
                     onOverlayBlurChanged = ::applyWallpaperBlur,
                 )
@@ -332,12 +336,15 @@ private fun NullLauncherRoot(
     onOpenQrScanner: () -> Unit,
     onToggleBluetooth: () -> Unit,
     onToggleScreenRecorder: () -> Unit,
+    onOpenNotification: (String) -> Unit,
+    onTriggerNotificationAction: (String, Int, String?) -> Unit,
     onImmersiveStatusBarChanged: (Boolean) -> Unit,
     onOverlayBlurChanged: (Boolean) -> Unit,
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val allApps by viewModel.allApps.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    val pinnedDockApps by viewModel.pinnedDockApps.collectAsStateWithLifecycle()
     val hiddenApps by viewModel.hiddenApps.collectAsStateWithLifecycle()
     val alphabetIndex by viewModel.alphabetIndex.collectAsStateWithLifecycle()
     val weather by viewModel.weather.collectAsStateWithLifecycle()
@@ -368,6 +375,8 @@ private fun NullLauncherRoot(
         onRequestPhoneStatePermission,
         onToggleScreenRecorder,
         onOpenQrScanner,
+        onOpenNotification,
+        onTriggerNotificationAction,
         onRequestLocationPermission,
     ) {
         NullHomeActions(
@@ -398,8 +407,8 @@ private fun NullLauncherRoot(
             onOpenActiveOrDefaultMusicApp = viewModel::openActiveOrDefaultMusicApp,
             onDismissControlNotice = viewModel::clearControlNotice,
             onOpenNullSettings = viewModel::openSettings,
-            onOpenNotification = viewModel::openNotification,
-            onTriggerNotificationAction = viewModel::triggerNotificationAction,
+            onOpenNotification = onOpenNotification,
+            onTriggerNotificationAction = onTriggerNotificationAction,
             onDismissNotification = viewModel::dismissNotification,
             onClearAllNotifications = viewModel::clearAllNotifications,
             controlActions = ControlCenterActions(
@@ -566,6 +575,7 @@ private fun NullLauncherRoot(
                         preferences = activePrefs,
                         allApps = allApps,
                         favorites = favorites,
+                        pinnedDockApps = pinnedDockApps,
                         alphabetIndex = alphabetIndex,
                         weather = weather,
                         mediaState = mediaState,

@@ -98,6 +98,10 @@ class LauncherViewModel @Inject constructor(
         .map { apps -> apps.filter { it.isHidden } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val pinnedDockApps: StateFlow<List<AppEntry>> = allApps
+        .map { apps -> resolvePinnedDockApps(apps) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val alphabetIndex: StateFlow<AlphabetIndex> = allApps
         .map { apps -> buildAlphabetIndex(apps.filter { !it.isHidden }) }
         .stateIn(
@@ -371,12 +375,82 @@ class LauncherViewModel @Inject constructor(
 
     fun clearControlNotice() = systemControlBridge.clearInlineNotice()
 
-    fun openNotification(key: String) {
-        NotificationStore.open(appContext, key)
+    fun openNotification(key: String, callerContext: Context = appContext) {
+        NotificationStore.open(callerContext, key)
     }
 
-    fun triggerNotificationAction(key: String, actionIndex: Int, replyText: String?) {
-        NotificationStore.triggerAction(appContext, key, actionIndex, replyText)
+    fun triggerNotificationAction(key: String, actionIndex: Int, replyText: String?, callerContext: Context = appContext) {
+        NotificationStore.triggerAction(callerContext, key, actionIndex, replyText)
+    }
+
+    /**
+     * Resolves the 4 top pinned utility dock apps (Camera, AI Gallery, Phone, Messages)
+     * across both TECNO HiOS and stock/other Android devices cleanly.
+     */
+    private fun resolvePinnedDockApps(apps: List<AppEntry>): List<AppEntry> {
+        if (apps.isEmpty()) return emptyList()
+        val picked = mutableListOf<AppEntry>()
+        val used = mutableSetOf<String>()
+
+        fun pickFirst(
+            exactPackages: List<String>,
+            labelMatches: List<String>,
+            pkgSubstrings: List<String>,
+            excludeClassSubstrings: List<String> = emptyList(),
+        ) {
+            fun AppEntry.isAllowed(): Boolean =
+                key.stableId !in used &&
+                    excludeClassSubstrings.none { key.className.contains(it, ignoreCase = true) }
+
+            val found = exactPackages.firstNotNullOfOrNull { pkg ->
+                // Prefer exact package + exact label match first (handles multi-activity packages like Phone + Contacts)
+                apps.firstOrNull { app ->
+                    app.isAllowed() &&
+                        app.key.packageName.equals(pkg, ignoreCase = true) &&
+                        labelMatches.any { app.displayLabel.equals(it, ignoreCase = true) }
+                } ?: apps.firstOrNull { app ->
+                    app.isAllowed() && app.key.packageName.equals(pkg, ignoreCase = true)
+                }
+            } ?: apps.firstOrNull { app ->
+                app.isAllowed() && labelMatches.any { app.displayLabel.equals(it, ignoreCase = true) }
+            } ?: apps.firstOrNull { app ->
+                app.isAllowed() && labelMatches.any { app.displayLabel.contains(it, ignoreCase = true) }
+            } ?: apps.firstOrNull { app ->
+                app.isAllowed() && pkgSubstrings.any { app.key.packageName.contains(it, ignoreCase = true) }
+            }
+            if (found != null) {
+                picked += found
+                used += found.key.stableId
+            }
+        }
+
+        // 1. Camera
+        pickFirst(
+            exactPackages = listOf("com.transsion.camera", "com.android.camera", "com.google.android.GoogleCamera", "com.sec.android.app.camera"),
+            labelMatches = listOf("Camera"),
+            pkgSubstrings = listOf(".camera"),
+        )
+        // 2. AI Gallery / Gallery / Photos
+        pickFirst(
+            exactPackages = listOf("com.gallery20", "com.transsion.gallery", "com.google.android.apps.photos", "com.sec.android.gallery3d", "com.miui.gallery"),
+            labelMatches = listOf("AI Gallery", "Gallery", "Photos"),
+            pkgSubstrings = listOf("gallery", "photos"),
+        )
+        // 3. Phone / Dialer (explicitly exclude Contacts activity in shared caller packages!)
+        pickFirst(
+            exactPackages = listOf("com.sh.smart.caller", "com.google.android.dialer", "com.android.dialer", "com.samsung.android.dialer"),
+            labelMatches = listOf("Phone", "Dialer"),
+            pkgSubstrings = listOf("caller", "dialer"),
+            excludeClassSubstrings = listOf("contact"),
+        )
+        // 4. Messages
+        pickFirst(
+            exactPackages = listOf("com.transsion.smartmessage", "com.google.android.apps.messaging", "com.android.mms", "com.samsung.android.messaging"),
+            labelMatches = listOf("Messages", "Messaging"),
+            pkgSubstrings = listOf("smartmessage", "messaging", ".mms"),
+        )
+
+        return picked
     }
 
     fun dismissNotification(key: String) = NotificationStore.dismiss(key)
