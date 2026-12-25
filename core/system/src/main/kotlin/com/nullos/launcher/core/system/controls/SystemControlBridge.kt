@@ -728,7 +728,7 @@ class SystemControlBridge @Inject constructor(
                 BluetoothTapOutcome.NEEDS_PERMISSION_OR_ENABLE_DIALOG
             }
         } else {
-            // Turning Bluetooth OFF: try direct disable, NEVER jump into Settings on tap!
+            // Turning Bluetooth OFF: try direct disable; if Android 13+ blocks without Shizuku, open Bluetooth page cleanly
             if (hasConnect && adapter != null) {
                 @Suppress("DEPRECATION")
                 val ok = runCatching { adapter.disable() }.getOrDefault(false)
@@ -738,12 +738,8 @@ class SystemControlBridge @Inject constructor(
                     return BluetoothTapOutcome.HANDLED_DIRECTLY
                 }
             }
-            postNotice(
-                message = "Enable Shizuku to turn off Bluetooth in 1 tap · Hold for Settings",
-                actionLabel = if (shizuku.isShizukuInstalled()) "Allow" else "Shizuku",
-                isShizukuAction = true,
-            )
-            return BluetoothTapOutcome.BLOCKED_DISABLE_NEEDS_SHIZUKU
+            openBluetoothSettings()
+            return BluetoothTapOutcome.HANDLED_DIRECTLY
         }
     }
 
@@ -784,8 +780,8 @@ class SystemControlBridge @Inject constructor(
             _controlState.update { it.copy(dndEnabled = next, focusModeEnabled = next) }
         } else {
             postNotice(
-                message = "Grant Focus (DND) access for 1-tap toggle · Hold for Settings",
-                actionLabel = "Grant",
+                message = "Allow Focus access for 1-tap toggle",
+                actionLabel = "Allow",
                 isDndAction = true,
             )
         }
@@ -823,6 +819,12 @@ class SystemControlBridge @Inject constructor(
 
     fun toggleBatterySaver() {
         val next = !_controlState.value.batterySaverEnabled
+        if (next && runCatching { batteryManager.isCharging }.getOrDefault(false) &&
+            (shizuku.isAuthorized() || hasWriteSecureSettings())
+        ) {
+            postNotice("Unplug charger to enable Battery Saver")
+            return
+        }
         if (shizuku.tryRunControlAction("battery_saver", next)) {
             _controlState.update { it.copy(batterySaverEnabled = next) }
             scheduleRefresh(400L)
@@ -838,11 +840,7 @@ class SystemControlBridge @Inject constructor(
                 return
             }
         }
-        postNotice(
-            message = "Enable Shizuku for 1-tap Battery Saver · Hold for Settings",
-            actionLabel = if (shizuku.isShizukuInstalled()) "Allow" else "Shizuku",
-            isShizukuAction = true,
-        )
+        openBatterySaverSettings()
     }
 
     fun toggleAirplaneMode() {
@@ -852,11 +850,7 @@ class SystemControlBridge @Inject constructor(
             scheduleRefresh(500L)
             return
         }
-        postNotice(
-            message = "Enable Shizuku for 1-tap Airplane Mode · Hold for Settings",
-            actionLabel = if (shizuku.isShizukuInstalled()) "Allow" else "Shizuku",
-            isShizukuAction = true,
-        )
+        openAirplaneModeSettings()
     }
 
     fun toggleLocation() {
@@ -881,18 +875,10 @@ class SystemControlBridge @Inject constructor(
                 return
             }
         }
-        postNotice(
-            message = "Enable Shizuku for 1-tap Location · Hold for Settings",
-            actionLabel = if (shizuku.isShizukuInstalled()) "Allow" else "Shizuku",
-            isShizukuAction = true,
-        )
+        openLocationSettings()
     }
 
-    fun toggleHotspot() {
-        postNotice(
-            message = "Android 15 restricts Hotspot toggle · Hold button to open Hotspot",
-        )
-    }
+    fun toggleHotspot() = openHotspotSettings()
 
     // --- Hold (Long-Press) & Direct Settings Launchers ---
 

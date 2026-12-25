@@ -240,19 +240,20 @@ fun NullSettingsScreen(
             }
         }
 
-        val activePerms = listOf(
+        val corePerms = listOf(
             permissionState.hasNotificationAccess,
             permissionState.hasDndAccess,
-            permissionState.hasShizukuAccess,
             permissionState.hasWallpaperBlurAccess,
             permissionState.hasLocationPermission,
             permissionState.hasWriteSettings,
-        ).count { it }
+        )
+        val totalPerms = if (permissionState.isShizukuInstalled) 6 else 5
+        val activePerms = corePerms.count { it } + if (permissionState.isShizukuInstalled && permissionState.hasShizukuAccess) 1 else 0
 
         SettingsRow(
             icon = Icons.Rounded.NotificationsNone,
             title = "Permissions",
-            subtitle = "$activePerms / 6 active",
+            subtitle = "$activePerms / $totalPerms active",
             onClick = onOpenPermissions,
         )
 

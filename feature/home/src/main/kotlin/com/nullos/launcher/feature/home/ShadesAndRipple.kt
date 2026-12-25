@@ -137,6 +137,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nullos.launcher.core.designsystem.R
+import com.nullos.launcher.core.designsystem.brand.OfficialNullSigil
 import com.nullos.launcher.core.designsystem.component.MonochromeCircleAppIcon
 import com.nullos.launcher.core.designsystem.component.NullMonochromeColorFilter
 import com.nullos.launcher.core.designsystem.component.NullSecondaryPillButton
@@ -1352,71 +1353,125 @@ private fun UpgradedControlCenterContent(
                 )
             }
 
-            // 2-Button-Width WeLife Shortcut Pill (fills the exact width of 2 removed buttons!)
-            var weLifeIcon by remember(weLifePackage) { mutableStateOf(getCachedPackageIcon(weLifePackage)) }
-            if (weLifeIcon == null) {
-                LaunchedEffect(weLifePackage) { weLifeIcon = loadPackageIcon(weLifePackage) }
-            }
-            AnimatedTactilePill(
-                active = false,
-                onClick = {
-                    onDismissShade()
-                    actions.onOpenWeLife()
-                },
-                onLongClick = {
-                    onDismissShade()
-                    actions.onHoldWeLife()
-                },
-                height = 64.dp,
-                horizontalPadding = 14.dp,
-                modifier = Modifier.weight(1f),
-            ) { iconScale, iconRot, _ ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+            // 2-Button-Width Smart Shortcut Pill: WeLife when installed, or Null Settings on friends' phones!
+            if (state.hasWeLifeApp) {
+                var weLifeIcon by remember(weLifePackage) { mutableStateOf(getCachedPackageIcon(weLifePackage)) }
+                if (weLifeIcon == null) {
+                    LaunchedEffect(weLifePackage) { weLifeIcon = loadPackageIcon(weLifePackage) }
+                }
+                AnimatedTactilePill(
+                    active = false,
+                    onClick = {
+                        onDismissShade()
+                        actions.onOpenWeLife()
+                    },
+                    onLongClick = {
+                        onDismissShade()
+                        actions.onHoldWeLife()
+                    },
+                    height = 64.dp,
+                    horizontalPadding = 14.dp,
+                    modifier = Modifier.weight(1f),
+                ) { iconScale, iconRot, _ ->
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f),
                     ) {
-                        Box(
-                            modifier = Modifier.graphicsLayer {
-                                scaleX = iconScale
-                                scaleY = iconScale
-                                rotationZ = iconRot
-                            }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
                         ) {
-                            if (weLifeIcon != null) {
-                                MonochromeCircleAppIcon(bitmap = weLifeIcon, fallbackLetter = "W", size = 32.dp)
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.12f)),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(Icons.Rounded.SettingsRemote, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(17.dp))
+                            Box(
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                    rotationZ = iconRot
+                                }
+                            ) {
+                                if (weLifeIcon != null) {
+                                    MonochromeCircleAppIcon(bitmap = weLifeIcon, fallbackLetter = "W", size = 32.dp)
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.12f)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(Icons.Rounded.SettingsRemote, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(17.dp))
+                                    }
                                 }
                             }
+                            Text(
+                                text = "WeLife",
+                                color = NullColors.PureWhite,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        Text(
-                            text = "WeLife",
-                            color = NullColors.PureWhite,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = NullColors.InkSecondary,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = NullColors.InkSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                }
+            } else {
+                AnimatedTactilePill(
+                    active = false,
+                    onClick = {
+                        onDismissShade()
+                        actions.onOpenNullSettings()
+                    },
+                    height = 64.dp,
+                    horizontalPadding = 14.dp,
+                    modifier = Modifier.weight(1f),
+                ) { iconScale, iconRot, _ ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.12f))
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                        rotationZ = iconRot
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                OfficialNullSigil(size = 18.dp)
+                            }
+                            Text(
+                                text = "Null",
+                                color = NullColors.PureWhite,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = NullColors.InkSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         }

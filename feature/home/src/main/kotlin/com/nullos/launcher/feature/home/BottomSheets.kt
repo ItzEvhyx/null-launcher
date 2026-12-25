@@ -578,18 +578,16 @@ fun QuietPermissionsBottomSheet(
             granted = permissionState.hasDndAccess,
             onAllow = onGrantDndAccess,
         )
-        PermissionRow(
-            icon = Icons.Rounded.Tune,
-            title = "Direct System Toggles",
-            desc = if (permissionState.isShizukuInstalled) {
-                "Shizuku 1-tap Wi-Fi, Bluetooth, Data & Airplane"
-            } else {
-                "Optional Shizuku integration for 1-tap system radios"
-            },
-            granted = permissionState.hasShizukuAccess,
-            actionLabel = if (permissionState.isShizukuInstalled) "Allow" else "Setup",
-            onAllow = onGrantShizukuAccess,
-        )
+        if (permissionState.isShizukuInstalled) {
+            PermissionRow(
+                icon = Icons.Rounded.Tune,
+                title = "Direct System Toggles",
+                desc = "Shizuku 1-tap Wi-Fi, Bluetooth, Data & Airplane",
+                granted = permissionState.hasShizukuAccess,
+                actionLabel = "Allow",
+                onAllow = onGrantShizukuAccess,
+            )
+        }
         PermissionRow(
             icon = Icons.Rounded.BlurOn,
             title = "Wallpaper Glass Blur",
