@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Horizontal rounded battery outline -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M5.5,6.5 L16.3,6.5 C18.1,6.5 19.5,7.9 19.5,9.7 L19.5,14.3 C19.5,16.1 18.1,17.5 16.3,17.5 L5.5,17.5 C3.7,17.5 2.3,16.1 2.3,14.3 L2.3,9.7 C2.3,7.9 3.7,6.5 5.5,6.5 Z" />
+    <!-- Left low-charge bar -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5.6,8.8 L8.4,8.8 L8.4,15.2 L5.6,15.2 C4.9,15.2 4.4,14.6 4.4,13.9 L4.4,10.1 C4.4,9.4 4.9,8.8 5.6,8.8 Z" />
+    <!-- Right battery terminal cap -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M21.0,9.8 C21.9,10.2 22.4,11.0 22.4,12.0 C22.4,13.0 21.9,13.8 21.0,14.2 Z" />
+</vector>

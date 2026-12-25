@@ -15,6 +15,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -23,10 +25,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,29 +64,36 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.AirplanemodeActive
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.ScreenLockRotation
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -97,7 +110,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -126,6 +142,8 @@ import com.nullos.launcher.core.designsystem.theme.NullRadii
 import com.nullos.launcher.core.domain.model.ControlCenterState
 import com.nullos.launcher.core.domain.model.InlineNotification
 import com.nullos.launcher.core.domain.model.MediaState
+import com.nullos.launcher.core.domain.model.SimCardInfo
+import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -177,6 +195,34 @@ fun UnlockRippleOverlay(
 
 enum class ShadeMode { NOTIFICATIONS, CONTROL_CENTER }
 
+data class ControlCenterActions(
+    val onSetBrightness: (Float) -> Unit,
+    val onSetVolume: (Float) -> Unit,
+    val onToggleFlashlight: () -> Unit,
+    val onToggleDnd: () -> Unit,
+    val onToggleSound: () -> Unit,
+    val onToggleFocus: () -> Unit,
+    val onToggleAutoRotate: () -> Unit,
+    val onOpenWifi: () -> Unit,
+    val onOpenBluetooth: () -> Unit,
+    val onOpenMobileDataPanel: () -> Unit,
+    val onOpenMobileDataMoreSettings: () -> Unit,
+    val onRequestPhoneStatePermission: () -> Unit,
+    val onOpenBatterySaver: () -> Unit,
+    val onOpenAirplaneMode: () -> Unit,
+    val onOpenHotspot: () -> Unit,
+    val onOpenScreenRecorder: () -> Unit,
+    val onOpenQrScanner: () -> Unit,
+    val onOpenCast: () -> Unit,
+    val onOpenLocation: () -> Unit,
+    val onOpenNullSettings: () -> Unit,
+    val onOpenSystemSettings: () -> Unit,
+    val onOpenWeLife: () -> Unit,
+    val onTogglePlayPause: () -> Unit,
+    val onSkipPrev: () -> Unit,
+    val onSkipNext: () -> Unit,
+)
+
 @Composable
 fun SystemShadeOverlay(
     mode: ShadeMode,
@@ -195,22 +241,7 @@ fun SystemShadeOverlay(
     onDismissNotification: (String) -> Unit,
     onClearAllNotifications: () -> Unit,
     onOpenPermissions: () -> Unit,
-    onSetBrightness: (Float) -> Unit,
-    onSetVolume: (Float) -> Unit,
-    onToggleFlashlight: () -> Unit,
-    onToggleDnd: () -> Unit,
-    onToggleSound: () -> Unit,
-    onToggleFocus: () -> Unit,
-    onOpenWifi: () -> Unit,
-    onOpenBluetooth: () -> Unit,
-    onOpenBattery: () -> Unit,
-    onOpenCast: () -> Unit,
-    onOpenLocation: () -> Unit,
-    onOpenNullSettings: () -> Unit,
-    onOpenWeLife: () -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onSkipPrev: () -> Unit,
-    onSkipNext: () -> Unit,
+    controlActions: ControlCenterActions,
     onDismissShade: () -> Unit,
 ) {
     val pagerState = rememberPagerState(
@@ -218,6 +249,7 @@ fun SystemShadeOverlay(
         pageCount = { 2 },
     )
     val coroutineScope = rememberCoroutineScope()
+    var showMobileDataPopup by remember { mutableStateOf(false) }
 
     LaunchedEffect(pagerState.currentPage) {
         val next = if (pagerState.currentPage == 0) ShadeMode.NOTIFICATIONS else ShadeMode.CONTROL_CENTER
@@ -382,33 +414,48 @@ fun SystemShadeOverlay(
                             weLifePackage = weLifePackage,
                             getCachedPackageIcon = getCachedPackageIcon,
                             loadPackageIcon = loadPackageIcon,
-                            onSetBrightness = onSetBrightness,
-                            onSetVolume = onSetVolume,
-                            onToggleFlashlight = onToggleFlashlight,
-                            onToggleDnd = onToggleDnd,
-                            onToggleSound = onToggleSound,
-                            onToggleFocus = onToggleFocus,
-                            onOpenWifi = onOpenWifi,
-                            onOpenBluetooth = onOpenBluetooth,
-                            onOpenBattery = onOpenBattery,
-                            onOpenCast = onOpenCast,
-                            onOpenLocation = onOpenLocation,
-                            onOpenNullSettings = {
-                                onDismissShade()
-                                onOpenNullSettings()
-                            },
-                            onOpenWeLife = {
-                                onDismissShade()
-                                onOpenWeLife()
-                            },
-                            onTogglePlayPause = onTogglePlayPause,
-                            onSkipPrev = onSkipPrev,
-                            onSkipNext = onSkipNext,
+                            actions = controlActions,
+                            onShowMobileDataPopup = { showMobileDataPopup = true },
                             onDismissShade = onDismissShade,
                         )
                     }
                 }
             }
+        }
+
+        // Mobile Data & Dual-SIM Floating Popup Modal
+        AnimatedVisibility(
+            visible = showMobileDataPopup,
+            enter = fadeIn(spring(stiffness = 650f)) + scaleIn(
+                initialScale = 0.93f,
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = 560f),
+            ),
+            exit = fadeOut(spring(stiffness = 700f)) + scaleOut(
+                targetScale = 0.94f,
+                animationSpec = spring(stiffness = 700f),
+            ),
+        ) {
+            MobileDataPopupModal(
+                state = controlState,
+                onToggleMobileData = {
+                    showMobileDataPopup = false
+                    controlActions.onOpenMobileDataPanel()
+                },
+                onSelectSim = {
+                    if (!controlState.hasPhoneStatePermission) {
+                        controlActions.onRequestPhoneStatePermission()
+                    } else {
+                        showMobileDataPopup = false
+                        controlActions.onOpenMobileDataPanel()
+                    }
+                },
+                onMoreSettings = {
+                    showMobileDataPopup = false
+                    onDismissShade()
+                    controlActions.onOpenMobileDataMoreSettings()
+                },
+                onDismiss = { showMobileDataPopup = false },
+            )
         }
     }
 }
@@ -848,6 +895,7 @@ private fun formatRelativeNotifTime(timestampMillis: Long): String {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UpgradedControlCenterContent(
     state: ControlCenterState,
@@ -856,24 +904,11 @@ private fun UpgradedControlCenterContent(
     weLifePackage: String,
     getCachedPackageIcon: (String) -> ImageBitmap?,
     loadPackageIcon: suspend (String) -> ImageBitmap?,
-    onSetBrightness: (Float) -> Unit,
-    onSetVolume: (Float) -> Unit,
-    onToggleFlashlight: () -> Unit,
-    onToggleDnd: () -> Unit,
-    onToggleSound: () -> Unit,
-    onToggleFocus: () -> Unit,
-    onOpenWifi: () -> Unit,
-    onOpenBluetooth: () -> Unit,
-    onOpenBattery: () -> Unit,
-    onOpenCast: () -> Unit,
-    onOpenLocation: () -> Unit,
-    onOpenNullSettings: () -> Unit,
-    onOpenWeLife: () -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onSkipPrev: () -> Unit,
-    onSkipNext: () -> Unit,
+    actions: ControlCenterActions,
+    onShowMobileDataPopup: () -> Unit,
     onDismissShade: () -> Unit,
 ) {
+    val view = LocalView.current
     val vinylRotation = if (mediaState.isPlaying) {
         val infinite = rememberInfiniteTransition(label = "ccVinylSpin")
         infinite.animateFloat(
@@ -885,94 +920,157 @@ private fun UpgradedControlCenterContent(
     } else 0f
 
     Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Row 1: Two STANDALONE vertical liquid sliders + 2x2 Connectivity circles
+        // Row 1: Two STANDALONE vertical liquid sliders (Brightness & Volume) + 2x2 Connectivity (Wi-Fi, Bluetooth, Mobile Data, Flashlight)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             StandaloneVerticalLiquidSlider(
                 fraction = state.brightnessFraction,
                 icon = Icons.Rounded.WbSunny,
-                onValueChange = onSetBrightness,
+                onValueChange = actions.onSetBrightness,
+                height = 162.dp,
                 modifier = Modifier.weight(1f),
             )
             StandaloneVerticalLiquidSlider(
                 fraction = state.volumeFraction,
                 icon = Icons.Rounded.MusicNote,
-                onValueChange = onSetVolume,
+                onValueChange = actions.onSetVolume,
+                height = 162.dp,
                 modifier = Modifier.weight(1f),
             )
 
             Column(
                 modifier = Modifier.weight(2.05f),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     MatteCircleToggle(
                         icon = Icons.Rounded.Wifi,
                         active = state.wifiEnabled,
-                        onClick = onOpenWifi,
+                        onClick = actions.onOpenWifi,
+                        height = 76.dp,
                         modifier = Modifier.weight(1f),
                     )
                     MatteCircleToggle(
                         icon = Icons.Rounded.Bluetooth,
                         active = state.bluetoothEnabled,
-                        onClick = onOpenBluetooth,
+                        onClick = actions.onOpenBluetooth,
+                        height = 76.dp,
                         modifier = Modifier.weight(1f),
                     )
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    MatteCircleToggle(
-                        icon = Icons.Rounded.BatterySaver,
-                        active = state.batterySaverEnabled,
-                        onClick = onOpenBattery,
+                    MatteCirclePainterToggle(
+                        painter = painterResource(id = R.drawable.ic_cc_mobile_data),
+                        active = state.mobileDataEnabled,
+                        onClick = onShowMobileDataPopup,
+                        height = 76.dp,
+                        iconSize = 23.dp,
                         modifier = Modifier.weight(1f),
                     )
                     MatteCircleToggle(
                         icon = Icons.Rounded.FlashlightOn,
                         active = state.flashlightEnabled,
-                        onClick = onToggleFlashlight,
+                        onClick = actions.onToggleFlashlight,
+                        height = 76.dp,
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
         }
 
-        // Row 2: Focus + Moon (DND) & Volume (Sound) + 2x2 Utility Folder
+        // Row 2: Mobile Data Usage Preview Pill (LEFT) + Focus Pill (RIGHT) — both with tactile bounce + shake feedback!
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(
+            AnimatedTactilePill(
+                active = false,
+                onClick = onShowMobileDataPopup,
+                height = 60.dp,
+                horizontalPadding = 12.dp,
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            ) { iconScale, iconRot ->
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp)
-                        .clip(CircleShape)
-                        .background(if (state.focusModeEnabled) NullColors.PureWhite else GlassCardBg)
-                        .border(1.dp, GlassBorderBrush, CircleShape)
-                        .clickable(onClick = onToggleFocus)
-                        .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (state.mobileDataEnabled) Color.White.copy(alpha = 0.22f)
+                                else Color.White.copy(alpha = 0.10f)
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WaterDrop,
+                            contentDescription = "Mobile Data Usage",
+                            tint = NullColors.PureWhite,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                    rotationZ = iconRot
+                                },
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = state.mobileDataUsageLabel,
+                            color = NullColors.PureWhite,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Used today",
+                            color = NullColors.InkSecondary,
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            AnimatedTactilePill(
+                active = state.focusModeEnabled,
+                onClick = actions.onToggleFocus,
+                height = 60.dp,
+                horizontalPadding = 16.dp,
+                modifier = Modifier.weight(1f),
+            ) { iconScale, iconRot ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.NightsStay,
-                        contentDescription = null,
+                        contentDescription = "Focus",
                         tint = if (state.focusModeEnabled) NullColors.PureBlack else NullColors.PureWhite,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier
+                            .size(19.dp)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                                rotationZ = iconRot
+                            },
                     )
                     Text(
                         text = "Focus",
@@ -982,54 +1080,194 @@ private fun UpgradedControlCenterContent(
                         maxLines = 1,
                     )
                 }
+            }
+        }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    MatteCircleToggle(
-                        icon = Icons.Rounded.NightsStay,
-                        active = state.dndEnabled,
-                        onClick = onToggleDnd,
-                        modifier = Modifier.weight(1f),
-                    )
-                    MatteCircleToggle(
-                        icon = if (state.soundOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                        active = state.soundOn,
-                        onClick = onToggleSound,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+        // Row 3: Battery Saver (custom icon, next to Volume!) · Sound/Mute · Auto-Rotate · Airplane Mode
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            MatteCirclePainterToggle(
+                painter = painterResource(id = R.drawable.ic_cc_battery_saver),
+                active = state.batterySaverEnabled,
+                onClick = actions.onOpenBatterySaver,
+                height = 64.dp,
+                iconSize = 24.dp,
+                modifier = Modifier.weight(1f),
+            )
+            MatteCircleToggle(
+                icon = if (state.soundOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
+                active = state.soundOn,
+                onClick = actions.onToggleSound,
+                height = 64.dp,
+                iconSize = 23.dp,
+                modifier = Modifier.weight(1f),
+            )
+            MatteCircleToggle(
+                icon = if (state.autoRotateEnabled) Icons.Rounded.ScreenRotation else Icons.Rounded.ScreenLockRotation,
+                active = state.autoRotateEnabled,
+                onClick = actions.onToggleAutoRotate,
+                height = 64.dp,
+                iconSize = 22.dp,
+                modifier = Modifier.weight(1f),
+            )
+            MatteCircleToggle(
+                icon = Icons.Rounded.AirplanemodeActive,
+                active = state.airplaneModeEnabled,
+                onClick = actions.onOpenAirplaneMode,
+                height = 64.dp,
+                iconSize = 23.dp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        // Row 4: Hotspot (custom icon) · Screen Record · QR Scanner · Location (custom icon)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            MatteCirclePainterToggle(
+                painter = painterResource(id = R.drawable.ic_cc_hotspot),
+                active = state.hotspotEnabled,
+                onClick = actions.onOpenHotspot,
+                height = 64.dp,
+                iconSize = 23.dp,
+                modifier = Modifier.weight(1f),
+            )
+            MatteCircleToggle(
+                icon = Icons.Rounded.Videocam,
+                active = false,
+                onClick = {
+                    onDismissShade()
+                    actions.onOpenScreenRecorder()
+                },
+                height = 64.dp,
+                iconSize = 23.dp,
+                modifier = Modifier.weight(1f),
+            )
+            MatteCircleToggle(
+                icon = Icons.Rounded.QrCodeScanner,
+                active = false,
+                onClick = {
+                    onDismissShade()
+                    actions.onOpenQrScanner()
+                },
+                height = 64.dp,
+                iconSize = 22.dp,
+                modifier = Modifier.weight(1f),
+            )
+            MatteCirclePainterToggle(
+                painter = painterResource(id = R.drawable.ic_cc_location),
+                active = state.locationEnabled,
+                onClick = actions.onOpenLocation,
+                height = 64.dp,
+                iconSize = 23.dp,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        // Row 5 (Exact Equal Width!): Cast + Settings (left half = 2 buttons) | WeLife Pill (right half = exact 2-button width!)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MatteCircleToggle(
+                    icon = Icons.Rounded.Cast,
+                    active = false,
+                    onClick = actions.onOpenCast,
+                    height = 64.dp,
+                    iconSize = 22.dp,
+                    modifier = Modifier.weight(1f),
+                )
+                MatteCircleToggle(
+                    icon = Icons.Rounded.Settings,
+                    active = false,
+                    onClick = {
+                        onDismissShade()
+                        actions.onOpenNullSettings()
+                    },
+                    onLongClick = {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onDismissShade()
+                        actions.onOpenSystemSettings()
+                    },
+                    height = 64.dp,
+                    iconSize = 22.dp,
+                    modifier = Modifier.weight(1f),
+                )
             }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(158.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(GlassCardBg)
-                    .border(1.dp, GlassBorderBrush, RoundedCornerShape(28.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
+            // 2-Button-Width WeLife Shortcut Pill (fills the exact width of 2 removed buttons!)
+            var weLifeIcon by remember(weLifePackage) { mutableStateOf(getCachedPackageIcon(weLifePackage)) }
+            if (weLifeIcon == null) {
+                LaunchedEffect(weLifePackage) { weLifeIcon = loadPackageIcon(weLifePackage) }
+            }
+            AnimatedTactilePill(
+                active = false,
+                onClick = {
+                    onDismissShade()
+                    actions.onOpenWeLife()
+                },
+                height = 64.dp,
+                horizontalPadding = 14.dp,
+                modifier = Modifier.weight(1f),
+            ) { iconScale, iconRot ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    MiniFolderButton(Icons.Rounded.SwapVert, onOpenWifi)
-                    MiniFolderButton(Icons.Rounded.Cast, onOpenCast)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    MiniFolderButton(Icons.Rounded.Settings, onOpenNullSettings, highlighted = true)
-                    MiniFolderButton(Icons.Rounded.LocationOn, onOpenLocation)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                                rotationZ = iconRot
+                            }
+                        ) {
+                            if (weLifeIcon != null) {
+                                MonochromeCircleAppIcon(bitmap = weLifeIcon, fallbackLetter = "W", size = 32.dp)
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Rounded.SettingsRemote, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(17.dp))
+                                }
+                            }
+                        }
+                        Text(
+                            text = "WeLife",
+                            color = NullColors.PureWhite,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = NullColors.InkSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }
 
-        // Row 3: Rotating Vinyl Music Player Card (Spinning Vinyl on Left · Details & Controls on Right)
+        // Row 6: Rotating Vinyl Music Player Card (UNCHANGED — Spinning Vinyl on Left · Details & Controls on Right)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1153,76 +1391,199 @@ private fun UpgradedControlCenterContent(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "Previous",
                         tint = NullColors.PureWhite,
-                        modifier = Modifier.size(23.dp).clickable(onClick = onSkipPrev),
+                        modifier = Modifier.size(23.dp).clickable(onClick = actions.onSkipPrev),
                     )
                     Icon(
                         imageVector = if (mediaState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "Play/Pause",
                         tint = NullColors.PureWhite,
-                        modifier = Modifier.size(26.dp).clickable(onClick = onTogglePlayPause),
+                        modifier = Modifier.size(26.dp).clickable(onClick = actions.onTogglePlayPause),
                     )
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Next",
                         tint = NullColors.PureWhite,
-                        modifier = Modifier.size(23.dp).clickable(onClick = onSkipNext),
+                        modifier = Modifier.size(23.dp).clickable(onClick = actions.onSkipNext),
                     )
                 }
             }
         }
 
-        // Row 4: Quick Shortcut to WeLife Smart Remote App
-        if (state.hasWeLifeApp) {
-            var weLifeIcon by remember(weLifePackage) { mutableStateOf(getCachedPackageIcon(weLifePackage)) }
-            if (weLifeIcon == null) {
-                LaunchedEffect(weLifePackage) { weLifeIcon = loadPackageIcon(weLifePackage) }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(GlassCardBg)
-                    .border(1.dp, GlassBorderBrush, RoundedCornerShape(22.dp))
-                    .clickable(onClick = onOpenWeLife)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (weLifeIcon != null) {
-                        MonochromeCircleAppIcon(bitmap = weLifeIcon, fallbackLetter = "W", size = 34.dp)
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Rounded.SettingsRemote, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(text = "WeLife", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        Text(text = "Smart devices & remote", color = NullColors.InkTertiary, fontSize = 11.5.sp)
-                    }
-                }
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = NullColors.InkSecondary, modifier = Modifier.size(20.dp))
-            }
-        }
-
         Spacer(
             modifier = Modifier
-                .weight(1f)
+                .weight(1f, fill = false)
+                .height(8.dp)
+        )
+    }
+}
+
+/**
+ * Floating Mobile Data & Dual-SIM Picker Modal triggered when tapping Mobile Data or Data Usage preview.
+ */
+@Composable
+private fun MobileDataPopupModal(
+    state: ControlCenterState,
+    onToggleMobileData: () -> Unit,
+    onSelectSim: (SimCardInfo) -> Unit,
+    onMoreSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0x99000000))
+            .pointerInput(Unit) {
+                detectTapGestures { onDismiss() }
+            }
+            .padding(horizontal = 24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color(0xF2141416))
+                .border(1.dp, GlassBorderBrush, RoundedCornerShape(28.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = onDismissShade,
+                    onClick = {},
                 )
+                .padding(horizontal = 22.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            // Header: "Mobile Data" + Pill Switch
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Mobile Data",
+                    color = NullColors.PureWhite,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 19.sp,
+                )
+                Switch(
+                    checked = state.mobileDataEnabled,
+                    onCheckedChange = { onToggleMobileData() },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = NullColors.PureBlack,
+                        checkedTrackColor = NullColors.PureWhite,
+                        uncheckedThumbColor = NullColors.PureWhite,
+                        uncheckedTrackColor = Color(0xFF3A3A3E),
+                        uncheckedBorderColor = Color.Transparent,
+                    ),
+                )
+            }
+
+            // Dual-SIM List
+            val sims = state.simCards.ifEmpty {
+                listOf(
+                    SimCardInfo(slotNumber = 1, subscriptionId = 1, carrierName = "SIM 1", phoneNumber = "Primary SIM", isActiveDataSim = true),
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                sims.forEach { sim ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectSim(sim) }
+                            .padding(vertical = 6.dp, horizontal = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            SimSlotIcon(slotNumber = sim.slotNumber)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = sim.carrierName,
+                                    color = NullColors.PureWhite,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 15.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (sim.phoneNumber.isNotBlank()) {
+                                    Text(
+                                        text = sim.phoneNumber,
+                                        color = NullColors.InkSecondary,
+                                        fontSize = 12.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (sim.isActiveDataSim) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Active Data SIM",
+                                tint = NullColors.PureWhite,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Bottom "More Settings" pill button
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.13f))
+                    .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                    .clickable(onClick = onMoreSettings),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "More Settings",
+                    color = NullColors.PureWhite,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 14.5.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SimSlotIcon(slotNumber: Int) {
+    Box(
+        modifier = Modifier.size(width = 24.dp, height = 28.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val notch = w * 0.30f
+            val path = Path().apply {
+                moveTo(notch, 0f)
+                lineTo(w, 0f)
+                lineTo(w, h)
+                lineTo(0f, h)
+                lineTo(0f, notch)
+                close()
+            }
+            drawPath(
+                path = path,
+                color = Color.White,
+                style = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+        }
+        Text(
+            text = slotNumber.toString(),
+            color = NullColors.PureWhite,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
         )
     }
 }
@@ -1232,6 +1593,7 @@ private fun StandaloneVerticalLiquidSlider(
     fraction: Float,
     icon: ImageVector,
     onValueChange: (Float) -> Unit,
+    height: Dp = 176.dp,
     modifier: Modifier = Modifier,
 ) {
     var heightPx by remember { mutableFloatStateOf(1f) }
@@ -1240,7 +1602,7 @@ private fun StandaloneVerticalLiquidSlider(
 
     Box(
         modifier = modifier
-            .height(176.dp)
+            .height(height)
             .clip(RoundedCornerShape(NullRadii.controlSlider))
             .background(Color(0xA6101010))
             .border(1.dp, GlassBorderBrush, RoundedCornerShape(NullRadii.controlSlider))
@@ -1272,51 +1634,190 @@ private fun StandaloneVerticalLiquidSlider(
             contentDescription = null,
             tint = if (clamped >= 0.24f) NullColors.PureBlack else NullColors.PureWhite,
             modifier = Modifier
-                .padding(bottom = 16.dp)
-                .size(22.dp),
+                .padding(bottom = 14.dp)
+                .size(21.dp),
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MatteCircleToggle(
     icon: ImageVector,
     active: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    height: Dp = 76.dp,
+    iconSize: Dp = 23.dp,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        modifier = modifier
-            .height(82.dp)
-            .clip(CircleShape)
-            .background(if (active) NullColors.PureWhite else GlassCardBg)
-            .border(1.dp, GlassBorderBrush, CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
+    TactileCircleContainer(
+        active = active,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        height = height,
+        modifier = modifier,
+    ) { iconScale, iconRot ->
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = if (active) NullColors.PureBlack else NullColors.PureWhite,
-            modifier = Modifier.size(25.dp),
+            modifier = Modifier
+                .size(iconSize)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                    rotationZ = iconRot
+                },
         )
     }
 }
 
 @Composable
-private fun MiniFolderButton(
-    icon: ImageVector,
+private fun MatteCirclePainterToggle(
+    painter: Painter,
+    active: Boolean,
     onClick: () -> Unit,
-    highlighted: Boolean = false,
+    height: Dp = 76.dp,
+    iconSize: Dp = 23.dp,
+    modifier: Modifier = Modifier,
 ) {
+    TactileCircleContainer(
+        active = active,
+        onClick = onClick,
+        onLongClick = null,
+        height = height,
+        modifier = modifier,
+    ) { iconScale, iconRot ->
+        Icon(
+            painter = painter,
+            contentDescription = null,
+            tint = if (active) NullColors.PureBlack else NullColors.PureWhite,
+            modifier = Modifier
+                .size(iconSize)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                    rotationZ = iconRot
+                },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TactileCircleContainer(
+    active: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    height: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable (iconScale: Float, iconRotation: Float) -> Unit,
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val tileScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.91f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 750f),
+        label = "tilePressScale",
+    )
+    val iconBounce = remember { Animatable(1f) }
+    val iconWiggle = remember { Animatable(0f) }
+
+    fun triggerFeedbackAndClick() {
+        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        scope.launch {
+            iconBounce.snapTo(1f)
+            iconBounce.animateTo(1.26f, spring(dampingRatio = 0.55f, stiffness = 900f))
+            iconBounce.animateTo(1f, spring(dampingRatio = 0.58f, stiffness = 620f))
+        }
+        scope.launch {
+            iconWiggle.snapTo(0f)
+            iconWiggle.animateTo(-13f, tween(55))
+            iconWiggle.animateTo(11f, tween(65))
+            iconWiggle.animateTo(-5f, tween(55))
+            iconWiggle.animateTo(0f, tween(55))
+        }
+        onClick()
+    }
+
     Box(
-        modifier = Modifier
-            .size(54.dp)
+        modifier = modifier
+            .height(height)
+            .graphicsLayer {
+                scaleX = tileScale
+                scaleY = tileScale
+            }
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = if (highlighted) 0.16f else 0.08f))
-            .clickable(onClick = onClick),
+            .background(if (active) NullColors.PureWhite else GlassCardBg)
+            .border(1.dp, GlassBorderBrush, CircleShape)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = ::triggerFeedbackAndClick,
+                onLongClick = onLongClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(20.dp))
+        content(iconBounce.value, iconWiggle.value)
+    }
+}
+
+@Composable
+private fun AnimatedTactilePill(
+    active: Boolean,
+    onClick: () -> Unit,
+    height: Dp,
+    horizontalPadding: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable (iconScale: Float, iconRotation: Float) -> Unit,
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val tileScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 750f),
+        label = "pillPressScale",
+    )
+    val iconBounce = remember { Animatable(1f) }
+    val iconWiggle = remember { Animatable(0f) }
+
+    Box(
+        modifier = modifier
+            .height(height)
+            .graphicsLayer {
+                scaleX = tileScale
+                scaleY = tileScale
+            }
+            .clip(CircleShape)
+            .background(if (active) NullColors.PureWhite else GlassCardBg)
+            .border(1.dp, GlassBorderBrush, CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    scope.launch {
+                        iconBounce.snapTo(1f)
+                        iconBounce.animateTo(1.24f, spring(dampingRatio = 0.55f, stiffness = 900f))
+                        iconBounce.animateTo(1f, spring(dampingRatio = 0.58f, stiffness = 620f))
+                    }
+                    scope.launch {
+                        iconWiggle.snapTo(0f)
+                        iconWiggle.animateTo(-12f, tween(55))
+                        iconWiggle.animateTo(10f, tween(65))
+                        iconWiggle.animateTo(0f, tween(55))
+                    }
+                    onClick()
+                },
+            )
+            .padding(horizontal = horizontalPadding),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        content(iconBounce.value, iconWiggle.value)
     }
 }

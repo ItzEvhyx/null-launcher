@@ -2,14 +2,20 @@ package com.nullos.launcher
 
 import android.Manifest
 import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import android.widget.Toast
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -37,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nullos.launcher.core.designsystem.theme.NullColors
 import com.nullos.launcher.core.designsystem.theme.NullTheme
 import com.nullos.launcher.feature.home.ActiveSheet
+import com.nullos.launcher.feature.home.ControlCenterActions
 import com.nullos.launcher.feature.home.NullHomeActions
 import com.nullos.launcher.feature.home.NullHomeScreen
 import com.nullos.launcher.feature.home.NullHomeUiState
@@ -59,6 +66,12 @@ class MainActivity : ComponentActivity() {
 
     private val locationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
+    ) {
+        viewModel.refreshSystemState()
+    }
+
+    private val phoneStatePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         viewModel.refreshSystemState()
     }
@@ -104,6 +117,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun launchBuiltInQrScanner() {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .enableAutoZoom()
+            .build()
+        val scanner = GmsBarcodeScanning.getClient(this, options)
+        scanner.startScan()
+            .addOnSuccessListener { barcode ->
+                val raw = barcode.rawValue?.trim().orEmpty()
+                if (raw.isEmpty()) return@addOnSuccessListener
+                if (raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true)) {
+                    val urlIntent = Intent(Intent.ACTION_VIEW, Uri.parse(raw)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { startActivity(urlIntent) }
+                } else {
+                    val cm = getSystemService(ClipboardManager::class.java)
+                    cm?.setPrimaryClip(ClipData.newPlainText("QR Scan", raw))
+                    Toast.makeText(this, "Copied: $raw", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .addOnFailureListener {
+                // Fallback to system Camera if Play Services scanner module is unavailable
+                viewModel.openQrScanner()
+            }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -146,6 +185,15 @@ class MainActivity : ComponentActivity() {
                     onRequestLocationPermission = {
                         locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                     },
+                    onRequestPhoneStatePermission = {
+                        phoneStatePermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.READ_PHONE_STATE,
+                                Manifest.permission.READ_PHONE_NUMBERS,
+                            )
+                        )
+                    },
+                    onOpenQrScanner = ::launchBuiltInQrScanner,
                     onImmersiveStatusBarChanged = ::applyImmersiveStatusBar,
                     onOverlayBlurChanged = ::applyWallpaperBlur,
                 )
@@ -175,6 +223,8 @@ private fun NullLauncherRoot(
     viewModel: LauncherViewModel,
     onRequestDefaultHome: () -> Unit,
     onRequestLocationPermission: () -> Unit,
+    onRequestPhoneStatePermission: () -> Unit,
+    onOpenQrScanner: () -> Unit,
     onImmersiveStatusBarChanged: (Boolean) -> Unit,
     onOverlayBlurChanged: (Boolean) -> Unit,
 ) {
@@ -351,20 +401,33 @@ private fun NullLauncherRoot(
                         onTriggerNotificationAction = viewModel::triggerNotificationAction,
                         onDismissNotification = viewModel::dismissNotification,
                         onClearAllNotifications = viewModel::clearAllNotifications,
-                        onSetBrightness = viewModel::setBrightness,
-                        onSetVolume = viewModel::setVolume,
-                        onToggleFlashlight = viewModel::toggleFlashlight,
-                        onToggleDnd = viewModel::toggleDnd,
-                        onToggleSound = viewModel::toggleSound,
-                        onToggleFocus = viewModel::toggleFocus,
-                        onOpenWifi = viewModel::openWifi,
-                        onOpenBluetooth = viewModel::openBluetooth,
-                        onOpenBattery = viewModel::openBattery,
-                        onOpenCast = viewModel::openCast,
-                        onOpenLocation = viewModel::openLocationSettings,
-                        onTogglePlayPause = viewModel::togglePlayPause,
-                        onSkipPrev = viewModel::skipPrev,
-                        onSkipNext = viewModel::skipNext,
+                        controlActions = ControlCenterActions(
+                            onSetBrightness = viewModel::setBrightness,
+                            onSetVolume = viewModel::setVolume,
+                            onToggleFlashlight = viewModel::toggleFlashlight,
+                            onToggleDnd = viewModel::toggleDnd,
+                            onToggleSound = viewModel::toggleSound,
+                            onToggleFocus = viewModel::toggleFocus,
+                            onToggleAutoRotate = viewModel::toggleAutoRotate,
+                            onOpenWifi = viewModel::openWifi,
+                            onOpenBluetooth = viewModel::openBluetooth,
+                            onOpenMobileDataPanel = viewModel::openMobileDataPanel,
+                            onOpenMobileDataMoreSettings = viewModel::openMobileDataMoreSettings,
+                            onRequestPhoneStatePermission = onRequestPhoneStatePermission,
+                            onOpenBatterySaver = viewModel::openBatterySaver,
+                            onOpenAirplaneMode = viewModel::openAirplaneMode,
+                            onOpenHotspot = viewModel::openHotspot,
+                            onOpenScreenRecorder = viewModel::openScreenRecorder,
+                            onOpenQrScanner = onOpenQrScanner,
+                            onOpenCast = viewModel::openCast,
+                            onOpenLocation = viewModel::openLocationSettings,
+                            onOpenNullSettings = viewModel::openSettings,
+                            onOpenSystemSettings = viewModel::openSystemSettings,
+                            onOpenWeLife = viewModel::openWeLifeApp,
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onSkipPrev = viewModel::skipPrev,
+                            onSkipNext = viewModel::skipNext,
+                        ),
                         onGrantNotificationAccess = viewModel::openNotificationListenerSettings,
                         onGrantLocation = onRequestLocationPermission,
                         onGrantWriteSettings = viewModel::openWriteSettingsPermission,

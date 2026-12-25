@@ -122,16 +122,33 @@ data class AppShortcutItem(
     val longLabel: String,
 )
 
+data class SimCardInfo(
+    val slotNumber: Int,
+    val subscriptionId: Int,
+    val carrierName: String,
+    val phoneNumber: String = "",
+    val isActiveDataSim: Boolean = false,
+)
+
 data class ControlCenterState(
     val brightnessFraction: Float = 0.74f,
     val volumeFraction: Float = 0.58f,
     val wifiEnabled: Boolean = true,
     val bluetoothEnabled: Boolean = false,
+    val mobileDataEnabled: Boolean = true,
+    val mobileDataUsageLabel: String = "0.00 MB",
+    val simCards: List<SimCardInfo> = emptyList(),
+    val hasPhoneStatePermission: Boolean = false,
     val batterySaverEnabled: Boolean = false,
     val flashlightEnabled: Boolean = false,
     val dndEnabled: Boolean = false,
     val soundOn: Boolean = true,
     val focusModeEnabled: Boolean = false,
+    val autoRotateEnabled: Boolean = false,
+    val airplaneModeEnabled: Boolean = false,
+    val hotspotEnabled: Boolean = false,
+    val locationEnabled: Boolean = true,
+    val darkThemeEnabled: Boolean = true,
     val batteryPercent: Int = 87,
     val isCharging: Boolean = false,
     val signalBars: Int = 4,
