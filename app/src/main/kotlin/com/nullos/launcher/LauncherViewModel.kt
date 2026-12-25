@@ -17,10 +17,12 @@ import com.nullos.launcher.core.domain.model.MediaState
 import com.nullos.launcher.core.domain.model.NullPreferences
 import com.nullos.launcher.core.domain.model.PermissionState
 import com.nullos.launcher.core.domain.model.WeatherSnapshot
+import com.nullos.launcher.core.domain.model.WebSearchPreview
 import com.nullos.launcher.core.domain.usecase.BuildAlphabetIndexUseCase
 import com.nullos.launcher.core.system.apps.AppCatalogRepository
 import com.nullos.launcher.core.system.apps.LauncherAppsBridge
 import com.nullos.launcher.core.system.browser.BrowserResolver
+import com.nullos.launcher.core.system.browser.WebPreviewRepository
 import com.nullos.launcher.core.system.controls.SystemControlBridge
 import com.nullos.launcher.core.system.media.MediaSessionBridge
 import com.nullos.launcher.core.system.notifications.NotificationStore
@@ -53,6 +55,7 @@ class LauncherViewModel @Inject constructor(
     private val launcherAppsBridge: LauncherAppsBridge,
     private val mediaSessionBridge: MediaSessionBridge,
     private val browserResolver: BrowserResolver,
+    private val webPreviewRepository: WebPreviewRepository,
     private val systemControlBridge: SystemControlBridge,
     private val weatherRepository: WeatherRepository,
 ) : ViewModel() {
@@ -70,7 +73,7 @@ class LauncherViewModel @Inject constructor(
                 .sortedBy { it.favoriteRank }
                 .take(NullPreferences.MAX_FAVORITES)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val hiddenApps: StateFlow<List<AppEntry>> = allApps
         .map { apps -> apps.filter { it.isHidden } }
@@ -105,6 +108,9 @@ class LauncherViewModel @Inject constructor(
     private val _unlockRippleNonce = MutableStateFlow(0)
     val unlockRippleNonce: StateFlow<Int> = _unlockRippleNonce.asStateFlow()
 
+    private val _homeResetNonce = MutableStateFlow(0)
+    val homeResetNonce: StateFlow<Int> = _homeResetNonce.asStateFlow()
+
     private val _externalSheetRequest = MutableStateFlow(ActiveSheet.NONE)
     val externalSheetRequest: StateFlow<ActiveSheet> = _externalSheetRequest.asStateFlow()
 
@@ -120,6 +126,7 @@ class LauncherViewModel @Inject constructor(
         val prefs = preferences.value
         if (prefs?.onboardingCompleted == true) {
             _routeOverride.value = null
+            _homeResetNonce.update { it + 1 }
         }
     }
 
@@ -196,9 +203,14 @@ class LauncherViewModel @Inject constructor(
         _unlockRippleNonce.update { it + 1 }
     }
 
+    fun getCachedIcon(key: ComponentKey): ImageBitmap? = launcherAppsBridge.getCachedIcon(key)
     suspend fun loadIcon(key: ComponentKey): ImageBitmap? = launcherAppsBridge.loadIcon(key)
+    fun getCachedPackageIcon(packageName: String): ImageBitmap? = launcherAppsBridge.getCachedPackageIcon(packageName)
     suspend fun loadPackageIcon(packageName: String): ImageBitmap? = launcherAppsBridge.loadPackageIcon(packageName)
+    suspend fun fetchWebPreview(query: String): WebSearchPreview = webPreviewRepository.fetchPreview(query)
     fun getShortcuts(key: ComponentKey): List<AppShortcutItem> = launcherAppsBridge.getAppShortcuts(key)
+
+    fun openClockApp() = systemControlBridge.openClockApp()
 
     fun launchApp(key: ComponentKey) {
         if (launcherAppsBridge.launchApp(key)) {
@@ -239,8 +251,8 @@ class LauncherViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.setUnlockRippleEnabled(enabled) }
     }
 
-    fun dismissGestureTip() {
-        viewModelScope.launch { preferencesRepository.dismissGestureTip() }
+    fun setImmersiveTopSwipeOverride(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setImmersiveTopSwipeOverride(enabled) }
     }
 
     fun performWebSearch(query: String, browserPackage: String?, saveAlways: Boolean) {

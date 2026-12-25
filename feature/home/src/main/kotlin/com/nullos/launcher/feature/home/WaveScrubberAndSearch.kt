@@ -1,13 +1,18 @@
 package com.nullos.launcher.feature.home
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +23,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -30,10 +40,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,12 +66,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nullos.launcher.core.designsystem.component.MonochromeCircleAppIcon
@@ -67,18 +82,24 @@ import com.nullos.launcher.core.designsystem.theme.NullColors
 import com.nullos.launcher.core.designsystem.theme.NullFonts
 import com.nullos.launcher.core.domain.model.AlphabetIndex
 import com.nullos.launcher.core.domain.model.AppEntry
+import com.nullos.launcher.core.domain.model.BrowserApp
 import com.nullos.launcher.core.domain.model.ComponentKey
+import com.nullos.launcher.core.domain.model.WebSearchPreview
 import com.nullos.launcher.core.domain.physics.WaveMath
 import com.nullos.launcher.core.domain.usecase.SearchAppsUseCase
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 /**
- * UX-08A · 120Hz Concave Gaussian Wave Alphabet Scrubber & Live A-Z Overlay.
- * All wave transforms execute in Modifier.graphicsLayer {} with zero layout thrash.
+ * Niagara-style 120Hz Concave Gaussian Wave Scrubber Overlay.
+ * Supports seamless single-gesture handoff from the Home screen right-edge touch (externalRootTouchY)
+ * AND direct scrubbing / tap-outside-to-close / swipe-right-to-close.
  */
 @Composable
 fun WaveAlphabetScrubberOverlay(
     alphabetIndex: AlphabetIndex,
-    initialLetter: Char?,
+    externalRootTouchY: Float?,
+    getCachedIcon: (ComponentKey) -> ImageBitmap?,
     loadIcon: suspend (ComponentKey) -> ImageBitmap?,
     onLaunchApp: (ComponentKey) -> Unit,
     onOpenSearch: () -> Unit,
@@ -92,32 +113,46 @@ fun WaveAlphabetScrubberOverlay(
 
     val view = LocalView.current
     val density = LocalDensity.current
+    var railTopInRoot by remember { mutableFloatStateOf(0f) }
     var railHeightPx by remember { mutableFloatStateOf(1f) }
-    var touchY by remember { mutableStateOf<Float?>(null) }
-    var isScrubbing by remember { mutableStateOf(false) }
-    var activeIndex by remember(letters, initialLetter) {
-        val idx = initialLetter?.let { letters.indexOf(it) }?.takeIf { it >= 0 } ?: (letters.size / 2)
-        mutableIntStateOf(idx)
+    var localTouchY by remember { mutableStateOf<Float?>(null) }
+    var internalScrubbing by remember { mutableStateOf(false) }
+    var activeIndex by remember(letters) { mutableIntStateOf(0) }
+
+    // Continuous handoff from Home screen's right-edge finger slide
+    LaunchedEffect(externalRootTouchY, railTopInRoot, railHeightPx, letters) {
+        if (externalRootTouchY != null && railHeightPx > 1f) {
+            val localY = (externalRootTouchY - railTopInRoot).coerceIn(0f, railHeightPx)
+            localTouchY = localY
+            val step = (railHeightPx / letters.size.coerceAtLeast(1)).coerceAtLeast(1f)
+            val idx = (localY / step).toInt().coerceIn(0, letters.lastIndex)
+            if (idx != activeIndex) {
+                activeIndex = idx
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
     }
 
+    val isActivelyScrubbing = externalRootTouchY != null || internalScrubbing
     val engagement by animateFloatAsState(
-        targetValue = if (isScrubbing) 1f else 0.72f,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = 420f),
+        targetValue = if (isActivelyScrubbing) 1f else 0.45f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
         label = "waveEngagement",
     )
 
-    val sigmaPx = with(density) { 68.dp.toPx() }
-    val maxShiftPx = with(density) { 58.dp.toPx() }
+    val sigmaPx = with(density) { 74.dp.toPx() }
+    val maxShiftPx = with(density) { 64.dp.toPx() }
 
     val activeLetter = letters.getOrElse(activeIndex) { letters.first() }
     val bucketApps = remember(alphabetIndex, activeLetter) {
         alphabetIndex.buckets.firstOrNull { it.letter == activeLetter }?.apps.orEmpty()
     }
 
-    fun updateFromY(y: Float) {
-        touchY = y
+    fun updateFromLocalY(y: Float) {
+        val clamped = y.coerceIn(0f, railHeightPx)
+        localTouchY = clamped
         val step = (railHeightPx / letters.size.coerceAtLeast(1)).coerceAtLeast(1f)
-        val idx = (y / step).toInt().coerceIn(0, letters.lastIndex)
+        val idx = (clamped / step).toInt().coerceIn(0, letters.lastIndex)
         if (idx != activeIndex) {
             activeIndex = idx
             view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -127,62 +162,100 @@ fun WaveAlphabetScrubberOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(NullColors.Obsidian950.copy(alpha = 0.78f))
-            .clickable(onClick = onDismiss)
-            .statusBarsPadding()
+            .background(NullColors.OverlayDim)
+            // Consumes background taps & swipe-right to close cleanly without touching Home behind it
+            .pointerInput(Unit) {
+                detectTapGestures { onDismiss() }
+            }
+            .pointerInput(Unit) {
+                var totalX = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { totalX = 0f },
+                    onHorizontalDrag = { _, drag -> totalX += drag },
+                    onDragEnd = { if (totalX > 110f) onDismiss() },
+                )
+            }
+            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
             .navigationBarsPadding(),
     ) {
-        // Left side: Active letter header + filtered scaled-up 36dp circular monochrome apps
+        // Left: Crisp Active Letter + Matching Apps
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 26.dp, end = 94.dp, top = 36.dp, bottom = 88.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .padding(start = 24.dp, end = 96.dp, top = 28.dp, bottom = 84.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Text(
+                text = activeLetter.toString(),
+                color = NullColors.PureWhite,
+                fontWeight = FontWeight.Light,
+                fontSize = 46.sp,
+            )
+
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                items(bucketApps, key = { it.key.stableId }) { app ->
+                    var bmp by remember(app.key.stableId) { mutableStateOf(getCachedIcon(app.key)) }
+                    if (bmp == null) {
+                        LaunchedEffect(app.key.stableId) { bmp = loadIcon(app.key) }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onLaunchApp(app.key) }
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        MonochromeCircleAppIcon(bitmap = bmp, fallbackLetter = app.displayLabel, size = 30.dp)
+                        Text(
+                            text = app.displayLabel,
+                            color = NullColors.InkPrimary,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 16.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Floating magnified letter indicator to the left of the concave wave peak while scrubbing
+        val step = railHeightPx / letters.size.coerceAtLeast(1)
+        val effectiveTouchY = localTouchY ?: ((activeIndex + 0.5f) * step)
+        AnimatedVisibility(
+            visible = isActivelyScrubbing,
+            enter = fadeIn(spring(stiffness = 500f)),
+            exit = fadeOut(spring(stiffness = 400f)),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(end = 96.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            x = 0,
+                            y = (railTopInRoot + effectiveTouchY - 120f).roundToInt().coerceAtLeast(24),
+                        )
+                    }
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.18f))
+                    .border(1.dp, NullColors.BorderGlassStrong, CircleShape),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = activeLetter.toString(),
                     color = NullColors.PureWhite,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 48.sp,
+                    fontSize = 20.sp,
                 )
-                Text(
-                    text = "${bucketApps.size} APPS · THUMB SCRUBBING",
-                    color = NullColors.InkTertiary,
-                    fontFamily = NullFonts.Mono,
-                    fontSize = 10.5.sp,
-                    letterSpacing = 1.sp,
-                )
-            }
-
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-                contentPadding = PaddingValues(vertical = 8.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                items(bucketApps, key = { it.key.stableId }) { app ->
-                    var bmp by remember(app.key.stableId) { mutableStateOf<ImageBitmap?>(null) }
-                    LaunchedEffect(app.key.stableId) { bmp = loadIcon(app.key) }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onLaunchApp(app.key) }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        MonochromeCircleAppIcon(bitmap = bmp, fallbackLetter = app.displayLabel, size = 36.dp)
-                        Text(
-                            text = app.displayLabel,
-                            color = NullColors.InkPrimary,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 19.sp,
-                        )
-                    }
-                }
             }
         }
 
@@ -191,34 +264,36 @@ fun WaveAlphabetScrubberOverlay(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight(0.76f)
-                .width(78.dp)
+                .width(72.dp)
                 .padding(end = 10.dp)
-                .onSizeChanged { railHeightPx = it.height.toFloat().coerceAtLeast(1f) }
+                .onGloballyPositioned { coords ->
+                    railTopInRoot = coords.positionInRoot().y
+                    railHeightPx = coords.size.height.toFloat().coerceAtLeast(1f)
+                }
                 .pointerInput(letters) {
                     detectTapGestures { offset ->
-                        isScrubbing = true
-                        updateFromY(offset.y)
+                        internalScrubbing = true
+                        updateFromLocalY(offset.y)
+                        internalScrubbing = false
                     }
                 }
                 .pointerInput(letters) {
                     detectDragGestures(
                         onDragStart = { offset ->
-                            isScrubbing = true
-                            updateFromY(offset.y)
+                            internalScrubbing = true
+                            updateFromLocalY(offset.y)
                         },
-                        onDragEnd = { isScrubbing = false },
-                        onDragCancel = { isScrubbing = false },
+                        onDragEnd = { internalScrubbing = false },
+                        onDragCancel = { internalScrubbing = false },
                         onDrag = { change, _ ->
                             change.consume()
-                            updateFromY(change.position.y)
+                            updateFromLocalY(change.position.y)
                         },
                     )
                 },
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.SpaceEvenly,
         ) {
-            val step = railHeightPx / letters.size.coerceAtLeast(1)
-            val effectiveTouchY = touchY ?: ((activeIndex + 0.5f) * step)
             letters.forEachIndexed { idx, ch ->
                 val centerY = (idx + 0.5f) * step
                 val wave = WaveMath.compute(
@@ -240,10 +315,10 @@ fun WaveAlphabetScrubberOverlay(
                         .then(
                             if (isActive) {
                                 Modifier
-                                    .size(28.dp)
+                                    .size(26.dp)
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.16f))
-                                    .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                                    .border(1.dp, NullColors.BorderGlassStrong, CircleShape)
                             } else Modifier
                         ),
                     contentAlignment = Alignment.Center,
@@ -252,14 +327,14 @@ fun WaveAlphabetScrubberOverlay(
                         text = ch.toString(),
                         color = if (isActive) NullColors.PureWhite else NullColors.InkSecondary,
                         fontFamily = NullFonts.Mono,
-                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 12.sp,
+                        fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                        fontSize = 11.5.sp,
                     )
                 }
             }
         }
 
-        // Bottom Search Bar trigger to switch smoothly into typing mode (UX-08B)
+        // Bottom Search Bar pill
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -269,62 +344,100 @@ fun WaveAlphabetScrubberOverlay(
                 .background(NullColors.Obsidian850)
                 .border(1.dp, NullColors.BorderGlassStrong, CircleShape)
                 .clickable(onClick = onOpenSearch)
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .padding(horizontal = 18.dp, vertical = 13.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(Icons.Rounded.Search, contentDescription = null, tint = NullColors.InkSecondary, modifier = Modifier.size(18.dp))
-                Text(text = "Search apps or the web...", color = NullColors.InkTertiary, fontSize = 14.sp)
+                Text(text = "Search", color = NullColors.InkTertiary, fontSize = 14.sp)
             }
-            Text(text = "✕", color = NullColors.InkSecondary, fontSize = 14.sp, modifier = Modifier.clickable(onClick = onDismiss))
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Close",
+                tint = NullColors.InkSecondary,
+                modifier = Modifier
+                    .size(18.dp)
+                    .clickable(onClick = onDismiss),
+            )
         }
     }
 }
 
 /**
- * UX-08B · Hybrid Local App + Web Search Overlay.
+ * Hybrid Local App + Chosen Browser Search Overlay with Live Result Previews & Tap/Swipe Dismiss.
  */
 @Composable
 fun HybridSearchOverlay(
     allApps: List<AppEntry>,
+    defaultBrowser: BrowserApp?,
+    getCachedIcon: (ComponentKey) -> ImageBitmap?,
     loadIcon: suspend (ComponentKey) -> ImageBitmap?,
+    getCachedPackageIcon: (String) -> ImageBitmap?,
+    loadPackageIcon: suspend (String) -> ImageBitmap?,
+    fetchWebPreview: suspend (String) -> WebSearchPreview,
     onLaunchApp: (ComponentKey) -> Unit,
     onWebSearch: (String) -> Unit,
     onOpenNullSettings: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    var webPreview by remember { mutableStateOf<WebSearchPreview?>(null) }
     val focusRequester = remember { FocusRequester() }
     val searchUseCase = remember { SearchAppsUseCase() }
     val result = remember(query, allApps) { searchUseCase(query, allApps) }
+
+    val browserName = defaultBrowser?.label ?: "Browser"
+    var browserIcon by remember(defaultBrowser?.packageName) {
+        mutableStateOf(defaultBrowser?.packageName?.let { getCachedPackageIcon(it) })
+    }
+    LaunchedEffect(defaultBrowser?.packageName) {
+        val pkg = defaultBrowser?.packageName
+        if (pkg != null && browserIcon == null) {
+            browserIcon = loadPackageIcon(pkg)
+        }
+    }
 
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
     }
 
+    // Live debounced search preview & autocomplete suggestions
+    LaunchedEffect(query) {
+        val trimmed = query.trim()
+        if (trimmed.length < 2) {
+            webPreview = null
+            return@LaunchedEffect
+        }
+        delay(220L)
+        webPreview = fetchWebPreview(trimmed)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(NullColors.Obsidian950.copy(alpha = 0.88f))
-            .statusBarsPadding()
+            .background(NullColors.OverlayDim)
+            .pointerInput(Unit) {
+                detectTapGestures { onDismiss() }
+            }
+            .pointerInput(Unit) {
+                var dragY = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { dragY = 0f },
+                    onVerticalDrag = { _, d -> dragY += d },
+                    onDragEnd = { if (dragY > 140f) onDismiss() },
+                )
+            }
+            .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
             .navigationBarsPadding()
             .imePadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = if (query.isBlank()) "ALL APPS (${result.matchedApps.size})" else "SEARCH RESULTS",
-                color = NullColors.InkTertiary,
-                fontFamily = NullFonts.Mono,
-                fontSize = 10.5.sp,
-                letterSpacing = 1.sp,
-            )
-
             if (result.openNullSettingsHint) {
                 Row(
                     modifier = Modifier
@@ -336,85 +449,178 @@ fun HybridSearchOverlay(
                             onDismiss()
                             onOpenNullSettings()
                         }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Icon(Icons.Rounded.Settings, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(20.dp))
-                    Text(text = "Open Null Settings Hub", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Rounded.Settings, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(19.dp))
+                        Text(text = "Null Settings", color = NullColors.PureWhite, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = NullColors.InkSecondary, modifier = Modifier.size(18.dp))
                 }
             }
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(vertical = 4.dp),
             ) {
-                items(result.matchedApps.take(30), key = { it.key.stableId }) { app ->
-                    var bmp by remember(app.key.stableId) { mutableStateOf<ImageBitmap?>(null) }
-                    LaunchedEffect(app.key.stableId) { bmp = loadIcon(app.key) }
+                items(result.matchedApps.take(40), key = { it.key.stableId }) { app ->
+                    var bmp by remember(app.key.stableId) { mutableStateOf(getCachedIcon(app.key)) }
+                    if (bmp == null) {
+                        LaunchedEffect(app.key.stableId) { bmp = loadIcon(app.key) }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable {
                                 onLaunchApp(app.key)
                                 onDismiss()
                             }
-                            .padding(vertical = 2.dp),
+                            .padding(vertical = 3.dp, horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(13.dp),
                     ) {
-                        MonochromeCircleAppIcon(bitmap = bmp, fallbackLetter = app.displayLabel, size = 34.dp)
-                        Text(text = app.displayLabel, color = NullColors.InkPrimary, fontWeight = FontWeight.Medium, fontSize = 17.5.sp)
+                        MonochromeCircleAppIcon(bitmap = bmp, fallbackLetter = app.displayLabel, size = 30.dp)
+                        Text(
+                            text = app.displayLabel,
+                            color = NullColors.InkPrimary,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
-            }
 
-            // Hybrid Web Search suggestion card (triggers Browser Picker on first web search)
-            result.webSearchQuery?.let { webQ ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(NullColors.Obsidian850)
-                        .border(1.dp, NullColors.BorderGlassStrong, RoundedCornerShape(18.dp))
-                        .clickable { onWebSearch(webQ) }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Rounded.Language, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(18.dp))
-                            Text(
-                                text = "Search web: “$webQ”",
-                                color = NullColors.PureWhite,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 13.5.sp,
-                                maxLines = 1,
-                            )
-                        }
-                        Box(
+                // Chosen Browser Search Card + Live Result Preview + Suggestions directly below
+                result.webSearchQuery?.let { webQ ->
+                    item(key = "browser_search_card") {
+                        Column(
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .background(NullColors.PureWhite)
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(NullColors.Obsidian850)
+                                .border(1.dp, NullColors.BorderGlassStrong, RoundedCornerShape(18.dp))
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(text = "Web ↵", color = NullColors.PureBlack, fontFamily = NullFonts.Mono, fontWeight = FontWeight.Medium, fontSize = 10.5.sp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onWebSearch(webQ) },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    if (browserIcon != null) {
+                                        MonochromeCircleAppIcon(bitmap = browserIcon, fallbackLetter = browserName, size = 26.dp)
+                                    } else {
+                                        Icon(Icons.Rounded.Language, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(20.dp))
+                                    }
+                                    Text(
+                                        text = "“$webQ”",
+                                        color = NullColors.PureWhite,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 14.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(NullColors.PureWhite)
+                                        .padding(start = 11.dp, end = 7.dp, top = 5.dp, bottom = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = browserName,
+                                        color = NullColors.PureBlack,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 11.5.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = NullColors.PureBlack, modifier = Modifier.size(14.dp))
+                                }
+                            }
+
+                            // Instant answer preview snippet
+                            val preview = webPreview?.takeIf { it.query.equals(webQ, ignoreCase = true) }
+                            val snippetText = preview?.snippet
+                            if (snippetText != null) {
+                                HorizontalDivider(color = NullColors.BorderSubtle)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onWebSearch(preview.heading ?: webQ) },
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    preview.heading?.let { heading ->
+                                        Text(
+                                            text = heading,
+                                            color = NullColors.PureWhite,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 13.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Text(
+                                        text = snippetText,
+                                        color = NullColors.InkSecondary,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 18.sp,
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+
+                            // Live suggestion preview rows
+                            val suggestionItems = preview?.suggestions.orEmpty()
+                            if (suggestionItems.isNotEmpty()) {
+                                HorizontalDivider(color = NullColors.BorderSubtle)
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    suggestionItems.forEach { suggestion ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { onWebSearch(suggestion) }
+                                                .padding(vertical = 5.dp, horizontal = 2.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Icon(Icons.Rounded.Search, contentDescription = null, tint = NullColors.InkTertiary, modifier = Modifier.size(15.dp))
+                                                Text(
+                                                    text = suggestion,
+                                                    color = NullColors.InkPrimary,
+                                                    fontSize = 13.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = NullColors.InkTertiary, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
-                    Text(
-                        text = "Opens in your selected browser (prompts picker on first search)",
-                        color = NullColors.InkTertiary,
-                        fontSize = 11.5.sp,
-                    )
                 }
             }
         }
@@ -423,11 +629,11 @@ fun HybridSearchOverlay(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 12.dp)
+                .padding(top = 10.dp)
                 .clip(CircleShape)
                 .background(NullColors.Obsidian850)
-                .border(1.5.dp, Color.White.copy(alpha = 0.48f), CircleShape)
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+                .border(1.5.dp, Color.White.copy(alpha = 0.42f), CircleShape)
+                .padding(horizontal = 18.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -452,7 +658,11 @@ fun HybridSearchOverlay(
                 ),
                 decorationBox = { inner ->
                     if (query.isEmpty()) {
-                        Text(text = "Search apps or the web...", color = NullColors.InkTertiary, fontSize = 15.sp)
+                        Text(
+                            text = if (defaultBrowser != null) "Search apps or ${defaultBrowser.label}..." else "Search apps or browser...",
+                            color = NullColors.InkTertiary,
+                            fontSize = 14.5.sp,
+                        )
                     }
                     inner()
                 },
@@ -466,7 +676,9 @@ fun HybridSearchOverlay(
                 tint = NullColors.InkSecondary,
                 modifier = Modifier
                     .size(18.dp)
-                    .clickable(onClick = onDismiss),
+                    .clickable {
+                        if (query.isNotEmpty()) query = "" else onDismiss()
+                    },
             )
         }
     }

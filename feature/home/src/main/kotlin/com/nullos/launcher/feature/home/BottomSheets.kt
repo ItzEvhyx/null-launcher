@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Brightness6
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material3.Icon
@@ -33,6 +35,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nullos.launcher.core.designsystem.component.MonochromeCircleAppIcon
@@ -46,9 +49,12 @@ import com.nullos.launcher.core.domain.model.BrowserApp
 import com.nullos.launcher.core.domain.model.ClockStyle
 import com.nullos.launcher.core.domain.model.NullPreferences
 import com.nullos.launcher.core.domain.model.PermissionState
+import com.nullos.launcher.core.domain.model.WeatherSnapshot
+import java.time.LocalDate
+import java.time.LocalTime
 
 /**
- * UX-05 · Flush Bottom Card Sheet — Edit Home Quote (auto-quoted, 2 rows / 72 chars max).
+ * Flush Bottom Card Sheet — Edit Home Quote (real Times New Roman serif preview, auto-quoted, 2 rows / 72 chars max).
  */
 @Composable
 fun EditQuoteBottomSheet(
@@ -63,14 +69,13 @@ fun EditQuoteBottomSheet(
     val preview = NullPreferences.sanitizeQuote(draft)
 
     NullBottomCardSheet(onDismiss = onDismiss) {
-        NullSheetHeaderRow(title = "Edit Home Quote", badge = "AUTO-QUOTED")
+        NullSheetHeaderRow(title = "Edit Quote", badge = "${draft.length}/${NullPreferences.MAX_QUOTE_CHARS}")
 
-        // Live serif preview
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(Color.Black.copy(alpha = 0.45f))
+                .background(Color.Black.copy(alpha = 0.55f))
                 .border(1.dp, NullColors.BorderSubtle, RoundedCornerShape(14.dp))
                 .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
@@ -81,16 +86,16 @@ fun EditQuoteBottomSheet(
                 fontSize = 18.sp,
                 lineHeight = 24.sp,
                 maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
-        // Input box
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color.White.copy(alpha = 0.06f))
-                .border(1.5.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                .border(1.5.dp, Color.White.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             BasicTextField(
@@ -102,7 +107,7 @@ fun EditQuoteBottomSheet(
                 decorationBox = { inner ->
                     if (draft.isEmpty()) {
                         Text(
-                            text = "Type a calm reminder (quotation marks added automatically)...",
+                            text = "Write your quote...",
                             color = NullColors.InkTertiary,
                             fontSize = 14.sp,
                         )
@@ -115,23 +120,10 @@ fun EditQuoteBottomSheet(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(text = "2 rows max · quotation marks auto-added", color = NullColors.InkTertiary, fontSize = 11.5.sp)
-            Text(
-                text = "${draft.length} / ${NullPreferences.MAX_QUOTE_CHARS}",
-                color = NullColors.InkSecondary,
-                fontFamily = NullFonts.Mono,
-                fontSize = 11.sp,
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             NullSecondaryPillButton(
-                text = "Reset default",
+                text = "Reset",
                 onClick = {
                     onResetDefault()
                     onDismiss()
@@ -139,7 +131,7 @@ fun EditQuoteBottomSheet(
                 modifier = Modifier.weight(1f),
             )
             NullPrimaryPillButton(
-                text = "Save Quote",
+                text = "Save",
                 onClick = {
                     onSave(draft)
                     onDismiss()
@@ -151,25 +143,51 @@ fun EditQuoteBottomSheet(
 }
 
 /**
- * UX-06 · Flush Bottom Card Sheet — 8 Clock Styles Picker.
+ * Flush Bottom Card Sheet — 8 Clock Styles Picker with genuine live miniature visual previews & zero button overflow.
  */
 @Composable
 fun ClockStylePickerBottomSheet(
     activeStyle: ClockStyle,
+    weather: WeatherSnapshot,
     onSelectStyle: (ClockStyle) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val previewTime = remember { LocalTime.now() }
+    val previewDate = remember { LocalDate.now() }
+
     NullBottomCardSheet(onDismiss = onDismiss) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(text = "Clock Styles (8)", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-                Text(text = "Every style includes Day · Calendar · Weather", color = NullColors.InkTertiary, fontSize = 12.sp)
+            Text(
+                text = "Clock Style",
+                color = NullColors.PureWhite,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                modifier = Modifier
+                    .wrapContentWidth()
+                    .clip(CircleShape)
+                    .background(NullColors.PureWhite)
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Done",
+                    color = NullColors.PureBlack,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
-            NullPrimaryPillButton(text = "Done", onClick = onDismiss)
         }
 
         val rows = ClockStyle.entries.chunked(2)
@@ -184,33 +202,30 @@ fun ClockStylePickerBottomSheet(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White.copy(alpha = if (selected) 0.14f else 0.05f))
+                            .background(Color.White.copy(alpha = if (selected) 0.12f else 0.045f))
                             .border(
                                 width = if (selected) 1.5.dp else 1.dp,
-                                color = Color.White.copy(alpha = if (selected) 0.72f else 0.14f),
+                                color = Color.White.copy(alpha = if (selected) 0.72f else 0.13f),
                                 shape = RoundedCornerShape(16.dp),
                             )
                             .clickable { onSelectStyle(style) }
-                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = "${style.indexLabel} · ${style.displayName.uppercase()}",
+                            text = style.displayName,
                             color = if (selected) NullColors.PureWhite else NullColors.InkTertiary,
                             fontFamily = NullFonts.Mono,
-                            fontSize = 9.5.sp,
-                            letterSpacing = 0.6.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            fontSize = 10.sp,
+                            maxLines = 1,
                         )
-                        Text(
-                            text = style.previewSample,
-                            color = NullColors.PureWhite,
-                            fontFamily = if (style == ClockStyle.EDITORIAL || style == ClockStyle.SERIF_STACK) NullFonts.Serif
-                            else if (style == ClockStyle.SPLIT_FLAP || style == ClockStyle.DOT_MATRIX) NullFonts.Mono
-                            else NullFonts.Sans,
-                            fontWeight = if (style == ClockStyle.SWISS_TALL) FontWeight.Black else FontWeight.Medium,
-                            fontSize = 20.sp,
+                        ClockStyleMiniPreview(
+                            style = style,
+                            time = previewTime,
+                            date = previewDate,
+                            weather = weather,
                         )
-                        Text(text = "Thu 24 · ☁ 30°", color = NullColors.InkSecondary, fontSize = 11.sp)
                     }
                 }
             }
@@ -219,13 +234,14 @@ fun ClockStylePickerBottomSheet(
 }
 
 /**
- * UX-09 · Flush Bottom Card Sheet — First-Time Web Search Browser Picker (Just once / Always).
+ * Flush Bottom Card Sheet — Browser Picker (Just once / Always).
  */
 @Composable
 fun BrowserPickerBottomSheet(
     pendingQuery: String?,
     browsers: List<BrowserApp>,
     currentDefaultPkg: String?,
+    getCachedPackageIcon: (String) -> ImageBitmap?,
     loadPackageIcon: suspend (String) -> ImageBitmap?,
     onChoose: (packageName: String, always: Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -236,39 +252,36 @@ fun BrowserPickerBottomSheet(
 
     NullBottomCardSheet(onDismiss = onDismiss) {
         Text(
-            text = if (pendingQuery != null) "WEB SEARCH" else "DEFAULT BROWSER",
-            color = NullColors.InkTertiary,
-            fontFamily = NullFonts.Mono,
-            fontSize = 10.sp,
-            letterSpacing = 1.sp,
-        )
-        Text(
-            text = if (pendingQuery != null) "Search “$pendingQuery” with…" else "Choose default search browser",
+            text = if (pendingQuery != null) "Search “$pendingQuery” with" else "Search Browser",
             color = NullColors.PureWhite,
             fontWeight = FontWeight.SemiBold,
             fontSize = 18.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
 
         if (browsers.isEmpty()) {
-            Text(text = "No external browsers detected on device.", color = NullColors.InkSecondary, fontSize = 13.sp)
+            Text(text = "No browsers detected.", color = NullColors.InkSecondary, fontSize = 13.sp)
         } else {
             browsers.take(5).forEach { browser ->
                 val isSel = browser.packageName == selectedPkg
-                var bmp by remember(browser.packageName) { mutableStateOf<ImageBitmap?>(null) }
-                LaunchedEffect(browser.packageName) { bmp = loadPackageIcon(browser.packageName) }
+                var bmp by remember(browser.packageName) { mutableStateOf(getCachedPackageIcon(browser.packageName)) }
+                if (bmp == null) {
+                    LaunchedEffect(browser.packageName) { bmp = loadPackageIcon(browser.packageName) }
+                }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = if (isSel) 0.12f else 0.04f))
+                        .background(Color.White.copy(alpha = if (isSel) 0.11f else 0.04f))
                         .border(
                             width = if (isSel) 1.5.dp else 1.dp,
                             color = Color.White.copy(alpha = if (isSel) 0.55f else 0.10f),
                             shape = RoundedCornerShape(14.dp),
                         )
                         .clickable { selectedPkg = browser.packageName }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -276,22 +289,24 @@ fun BrowserPickerBottomSheet(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        MonochromeCircleAppIcon(bitmap = bmp, fallbackLetter = browser.label, size = 32.dp)
+                        MonochromeCircleAppIcon(bitmap = bmp, fallbackLetter = browser.label, size = 30.dp)
                         Text(
                             text = browser.label,
                             color = if (isSel) NullColors.PureWhite else NullColors.InkSecondary,
                             fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
-                            fontSize = 15.5.sp,
+                            fontSize = 15.sp,
                         )
                     }
                     if (isSel) {
-                        Text(
-                            text = "SELECTED",
-                            color = NullColors.PureWhite,
-                            fontFamily = NullFonts.Mono,
-                            fontSize = 10.sp,
-                            letterSpacing = 0.8.sp,
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(NullColors.PureWhite),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, tint = NullColors.PureBlack, modifier = Modifier.size(14.dp))
+                        }
                     }
                 }
             }
@@ -323,7 +338,7 @@ fun BrowserPickerBottomSheet(
 }
 
 /**
- * UX-15 · Flush Bottom Card Sheet — Just-In-Time Quiet Permissions.
+ * Flush Bottom Card Sheet — Just-In-Time Permissions.
  */
 @Composable
 fun QuietPermissionsBottomSheet(
@@ -334,46 +349,28 @@ fun QuietPermissionsBottomSheet(
     onDismiss: () -> Unit,
 ) {
     NullBottomCardSheet(onDismiss = onDismiss) {
-        Text(
-            text = "OPTIONAL · ASK ONLY WHEN NEEDED",
-            color = NullColors.InkTertiary,
-            fontFamily = NullFonts.Mono,
-            fontSize = 10.sp,
-            letterSpacing = 1.sp,
-        )
-        Text(text = "Unlock calm extras", color = NullColors.PureWhite, fontWeight = FontWeight.Bold, fontSize = 21.sp)
-        Text(
-            text = "Null works great without these. Grant only what you use — revoke anytime.",
-            color = NullColors.InkSecondary,
-            fontSize = 13.sp,
-        )
+        Text(text = "Permissions", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
 
         PermissionRow(
             icon = Icons.Rounded.NotificationsNone,
-            title = "Notification & Media Access",
-            desc = "Calm Notification Shade & live Vinyl lyrics",
+            title = "Notifications & Media",
+            desc = "Notification shade & live cover art",
             granted = permissionState.hasNotificationAccess,
             onAllow = onGrantNotificationAccess,
         )
         PermissionRow(
             icon = Icons.Rounded.LocationOn,
-            title = "Weather Location",
-            desc = "Minimal icon + temperature (☁ 30°)",
+            title = "Location",
+            desc = "Local temperature & weather icon",
             granted = permissionState.hasLocationPermission,
             onAllow = onGrantLocation,
         )
         PermissionRow(
             icon = Icons.Rounded.Brightness6,
-            title = "System Brightness Control",
-            desc = "Adjust screen brightness from Control Center",
+            title = "Brightness",
+            desc = "Control Center brightness slider",
             granted = permissionState.hasWriteSettings,
             onAllow = onGrantWriteSettings,
-        )
-
-        NullSecondaryPillButton(
-            text = "Not now — keep using Null",
-            onClick = onDismiss,
-            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -410,15 +407,17 @@ private fun PermissionRow(
         Box(
             modifier = Modifier
                 .clip(CircleShape)
-                .background(if (granted) Color.White.copy(alpha = 0.16f) else NullColors.PureWhite)
+                .background(if (granted) Color.White.copy(alpha = 0.14f) else NullColors.PureWhite)
                 .clickable(enabled = !granted, onClick = onAllow)
                 .padding(horizontal = 13.dp, vertical = 6.dp),
         ) {
             Text(
-                text = if (granted) "Active ✓" else "Allow",
+                text = if (granted) "Active" else "Allow",
                 color = if (granted) NullColors.PureWhite else NullColors.PureBlack,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

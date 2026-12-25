@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -26,7 +27,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,31 +36,30 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nullos.launcher.core.designsystem.theme.NullColors
+import com.nullos.launcher.core.designsystem.theme.NullFonts
 import com.nullos.launcher.core.designsystem.theme.NullRadii
+
+/** Shared zero-allocation monochrome ColorFilter reused across all app icons & album thumbnails. */
+val NullMonochromeColorFilter: ColorFilter = ColorFilter.colorMatrix(
+    ColorMatrix().apply { setToSaturation(0f) }
+)
 
 /**
  * Retains the real installed Android app logo, masks it into a crisp CircleShape,
- * and desaturates/tints it monochrome so every app matches Null's B&W aesthetic.
+ * and desaturates/tints it monochrome so every app matches Null's neutral B&W aesthetic.
  */
 @Composable
 fun MonochromeCircleAppIcon(
     bitmap: ImageBitmap?,
     fallbackLetter: String,
-    size: Dp = 36.dp,
+    size: Dp = 30.dp,
     modifier: Modifier = Modifier,
 ) {
-    val monochromeFilter = remember {
-        ColorFilter.colorMatrix(
-            ColorMatrix().apply {
-                setToSaturation(0f)
-            }
-        )
-    }
-
     Box(
         modifier = modifier
             .size(size)
@@ -74,7 +73,7 @@ fun MonochromeCircleAppIcon(
                 bitmap = bitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                colorFilter = monochromeFilter,
+                colorFilter = NullMonochromeColorFilter,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -89,8 +88,8 @@ fun MonochromeCircleAppIcon(
 }
 
 /**
- * Unified flush mobile Bottom Card Sheet used across every modal in Null Launcher
- * (Select Home App, Edit Home Quote, 8 Clock Styles, Browser Picker, Quiet Permissions).
+ * Unified flush mobile Bottom Card Sheet used across every modal in Null Launcher.
+ * Supports tap-outside-to-close AND swipe-down-to-close natively via ModalBottomSheet.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,10 +120,10 @@ fun NullBottomCardSheet(
             ) {
                 Box(
                     modifier = Modifier
-                        .width(42.dp)
+                        .width(40.dp)
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.28f))
+                        .background(Color.White.copy(alpha = 0.24f))
                 )
             }
         },
@@ -134,8 +133,9 @@ fun NullBottomCardSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 22.dp)
-                .padding(top = 6.dp, bottom = 24.dp),
+                .padding(top = 4.dp, bottom = 22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
             content = content,
         )
@@ -156,13 +156,20 @@ fun NullPrimaryPillButton(
         colors = ButtonDefaults.buttonColors(
             containerColor = NullColors.PureWhite,
             contentColor = NullColors.PureBlack,
-            disabledContainerColor = NullColors.PureWhite.copy(alpha = 0.25f),
-            disabledContentColor = NullColors.Obsidian950,
+            disabledContainerColor = NullColors.PureWhite.copy(alpha = 0.16f),
+            disabledContentColor = NullColors.InkTertiary,
         ),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 13.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
         modifier = modifier,
     ) {
-        Text(text = text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(
+            text = text,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -178,10 +185,18 @@ fun NullSecondaryPillButton(
             .background(Color.White.copy(alpha = 0.08f))
             .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(NullRadii.pill))
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 13.dp),
+            .padding(horizontal = 18.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, color = NullColors.InkSecondary, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+        Text(
+            text = text,
+            color = NullColors.InkSecondary,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -219,15 +234,20 @@ fun NullSheetHeaderRow(
             color = NullColors.PureWhite,
             fontWeight = FontWeight.SemiBold,
             fontSize = 18.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
         if (badge != null) {
             Text(
                 text = badge,
                 color = NullColors.InkTertiary,
-                fontFamily = com.nullos.launcher.core.designsystem.theme.NullFonts.Mono,
+                fontFamily = NullFonts.Mono,
                 fontWeight = FontWeight.Medium,
                 fontSize = 10.sp,
                 letterSpacing = 1.sp,
+                maxLines = 1,
+                softWrap = false,
             )
         }
     }

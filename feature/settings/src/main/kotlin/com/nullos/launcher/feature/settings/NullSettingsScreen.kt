@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,14 +17,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonChecked
+import androidx.compose.material.icons.rounded.SwipeDown
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
@@ -42,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nullos.launcher.core.designsystem.brand.OfficialNullSigil
@@ -65,6 +67,7 @@ fun NullSettingsScreen(
     onOpenEditQuote: () -> Unit,
     onToggleUnlockRipple: (Boolean) -> Unit,
     onTestUnlockRipple: () -> Unit,
+    onToggleImmersiveTopSwipe: (Boolean) -> Unit,
     onOpenBrowserPicker: () -> Unit,
     onReplayWelcome: () -> Unit,
     onOpenPermissions: () -> Unit,
@@ -79,49 +82,52 @@ fun NullSettingsScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Official Brand Header
+        // Brand Header with ChevronLeft back button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color.White.copy(alpha = 0.05f))
                 .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(18.dp))
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OfficialNullSigil(size = 34.dp)
-                SplitVoidWordmark(height = 30.dp)
+                OfficialNullSigil(size = 32.dp)
+                SplitVoidWordmark(height = 28.dp)
             }
-            Box(
+            Row(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.10f))
                     .clickable(onClick = onBack)
-                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                    .padding(start = 8.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(text = "← Home", color = NullColors.PureWhite, fontWeight = FontWeight.Medium, fontSize = 12.5.sp)
+                Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(18.dp))
+                Text(text = "Home", color = NullColors.PureWhite, fontWeight = FontWeight.Medium, fontSize = 12.5.sp)
             }
         }
 
         SettingsRow(
             icon = Icons.Rounded.Apps,
-            title = "Favorite Apps",
-            subtitle = "$favoriteCount of ${NullPreferences.MAX_FAVORITES} pinned · Edit A–Z checklist",
+            title = "Favorites",
+            subtitle = "$favoriteCount / ${NullPreferences.MAX_FAVORITES}",
             onClick = onEditFavorites,
         )
 
         SettingsRow(
             icon = Icons.Rounded.AccessTime,
-            title = "Clock & Top Widgets",
-            subtitle = "${preferences.clockStyle.displayName} · 8 styles + Real Vinyl Lyrics",
+            title = "Clock Style",
+            subtitle = preferences.clockStyle.displayName,
             onClick = onOpenClockStyles,
         )
 
@@ -132,59 +138,42 @@ fun NullSettingsScreen(
             onClick = onOpenEditQuote,
         )
 
-        // Unlock Ripple row with switch + live test tap
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.White.copy(alpha = 0.045f))
-                .border(1.dp, NullColors.BorderSubtle, RoundedCornerShape(16.dp))
-                .clickable(onClick = onTestUnlockRipple)
-                .padding(horizontal = 15.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(13.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Rounded.RadioButtonChecked, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(20.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(text = "Unlock Ripple Animation", color = NullColors.PureWhite, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
-                    Text(text = "Tap row to preview · Native lock untouched", color = NullColors.InkTertiary, fontSize = 11.5.sp)
-                }
-            }
-            Switch(
-                checked = preferences.unlockRippleEnabled,
-                onCheckedChange = onToggleUnlockRipple,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = NullColors.PureBlack,
-                    checkedTrackColor = NullColors.PureWhite,
-                    uncheckedThumbColor = NullColors.InkSecondary,
-                    uncheckedTrackColor = NullColors.ControlMatte,
-                ),
-            )
-        }
+        SettingsToggleRow(
+            icon = Icons.Rounded.SwipeDown,
+            title = "Top Swipe Controls",
+            subtitle = "Hide system bar on Home for Null shades",
+            checked = preferences.immersiveTopSwipeOverride,
+            onCheckedChange = onToggleImmersiveTopSwipe,
+            onRowClick = { onToggleImmersiveTopSwipe(!preferences.immersiveTopSwipeOverride) },
+        )
+
+        SettingsToggleRow(
+            icon = Icons.Rounded.RadioButtonChecked,
+            title = "Unlock Ripple",
+            subtitle = "Tap row to preview",
+            checked = preferences.unlockRippleEnabled,
+            onCheckedChange = onToggleUnlockRipple,
+            onRowClick = onTestUnlockRipple,
+        )
 
         SettingsRow(
             icon = Icons.Rounded.Language,
-            title = "Default Web Search Browser",
-            subtitle = defaultBrowserLabel ?: "Ask on first search (Just once / Always)",
+            title = "Search Browser",
+            subtitle = defaultBrowserLabel ?: "Ask on first search",
             onClick = onOpenBrowserPicker,
         )
 
         SettingsRow(
             icon = Icons.Rounded.PlayArrow,
-            title = "Replay Welcome Animation",
-            subtitle = "Still Breath Aperture · 1.5× (2.4s)",
+            title = "Welcome Animation",
+            subtitle = "Still Breath · 1.5×",
             onClick = onReplayWelcome,
         )
 
         SettingsRow(
             icon = Icons.Rounded.VisibilityOff,
             title = "Hidden Apps",
-            subtitle = "${hiddenApps.size} hidden from A–Z list",
+            subtitle = "${hiddenApps.size}",
             onClick = { showHiddenList = !showHiddenList },
         )
 
@@ -193,7 +182,7 @@ fun NullSettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.03f))
+                    .background(Color.White.copy(alpha = 0.04f))
                     .border(1.dp, NullColors.BorderSubtle, RoundedCornerShape(14.dp))
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -227,9 +216,53 @@ fun NullSettingsScreen(
 
         SettingsRow(
             icon = Icons.Rounded.NotificationsNone,
-            title = "Permissions & Privacy",
-            subtitle = "$activePerms of 3 optional extras active",
+            title = "Permissions",
+            subtitle = "$activePerms / 3 active",
             onClick = onOpenPermissions,
+        )
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onRowClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.White.copy(alpha = 0.045f))
+            .border(1.dp, NullColors.BorderSubtle, RoundedCornerShape(16.dp))
+            .clickable(onClick = onRowClick)
+            .padding(horizontal = 15.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(13.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(icon, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(19.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(text = title, color = NullColors.PureWhite, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
+                Text(text = subtitle, color = NullColors.InkTertiary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = NullColors.PureBlack,
+                checkedTrackColor = NullColors.PureWhite,
+                uncheckedThumbColor = NullColors.InkSecondary,
+                uncheckedTrackColor = NullColors.ControlMatte,
+            ),
         )
     }
 }
@@ -257,14 +290,14 @@ private fun SettingsRow(
             horizontalArrangement = Arrangement.spacedBy(13.dp),
             modifier = Modifier.weight(1f),
         ) {
-            Icon(icon, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(19.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(text = title, color = NullColors.PureWhite, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
-                Text(text = subtitle, color = NullColors.InkTertiary, fontSize = 11.5.sp, maxLines = 1)
+                Text(text = subtitle, color = NullColors.InkTertiary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            imageVector = Icons.Rounded.ChevronRight,
             contentDescription = null,
             tint = NullColors.InkTertiary,
             modifier = Modifier.size(18.dp),

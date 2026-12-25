@@ -5,12 +5,12 @@
 
 ---
 
-## 1. Visual Philosophy — Pure Achromatic Cool-Obsidian Monochrome
+## 1. Visual Philosophy — Pure Neutral Dark Glass Monochrome
 
-Null Launcher strips away visual noise, saturated icon grids, and notification badges so the user's phone feels calm, focused, and legible with one thumb.
+Null Launcher strips away visual noise, matte blue tints, saturated icon grids, and cluttered labels so the user's phone feels calm, focused, and legible with one thumb.
 
-- **Zero Chromatic Accents:** Pure monochrome scale from cool obsidian (`#0B0F13`) to pure white (`#FFFFFF`). Active states communicate exclusively through high-contrast pure white (`#FFFFFF`) against matte charcoal (`#222529`) or obsidian glass (`#141920`).
-- **Live User Wallpaper First:** Null Launcher **never forces a bundled wallpaper**. It renders transparently over whatever static or live wallpaper the user sets via Android `FLAG_SHOW_WALLPAPER`, pairing it with a subtle luminance-adaptive obsidian scrim (`#0A0D11` @ 42%–72%) so typography stays crisp on any photo or wallpaper.
+- **Zero Chromatic Accents (No Blue Tint):** Pure neutral monochrome scale from jet black (`#000000` / `#060606`) through translucent charcoal glass (`#121212` / `#1C1C1C`) to pure white (`#FFFFFF`).
+- **Live User Wallpaper + Native Blur:** Null Launcher **never forces a bundled wallpaper**. It renders transparently over whatever static or live wallpaper the user sets via Android `FLAG_SHOW_WALLPAPER`, and applies a `24dp` Android 12+ `RenderEffect` blur + window background blur behind overlays so Home text never bleeds through All Apps, Search, or Control Center.
 - **Single-Handed Ergonomics:** Upper third holds glanceable ambient widgets (Clock / Vinyl); lower two-thirds anchor the editorial quote, pinned favorites waterfall, right-edge Wave Scrubber, bottom Search Bar, and flush mobile Bottom Card Sheets.
 
 ---
@@ -31,17 +31,17 @@ Null Launcher strips away visual noise, saturated icon grids, and notification b
 
 | Token | Hex / RGBA | Usage |
 | :--- | :--- | :--- |
-| `obsidian/950` | `#0B0F13` | Deepest OLED obsidian background / inverse ink |
-| `obsidian/900` | `#0E1114` | Full-screen onboarding & settings canvas |
-| `obsidian/850` | `rgba(20, 25, 32, 0.84)` | Elevated glass cards, Control Center surfaces |
-| `obsidian/800` | `rgba(26, 32, 40, 0.62)` | Standard frosted glass containers |
-| `obsidian/750` | `rgba(34, 42, 51, 0.46)` | Subtle pills & inactive rows |
-| `obsidian/sheet` | `rgba(19, 23, 27, 0.98)` | Flush mobile Bottom Card Sheets |
-| `obsidian/matte` | `#222529` | Top-anchored Control Center matte capsules |
-| `obsidian/scrim` | `rgba(10, 13, 17, 0.78)` | Dimmed overlay scrim behind shades & sheets |
-| `ink/100` | `#F5F7FA` | Primary text & active icons |
-| `ink/72` | `#B8BFC8` | Secondary metadata, dates, quotes |
-| `ink/48` | `#767E88` | Tertiary captions, inactive scrubber letters |
+| `obsidian/950` | `#060606` | Deepest OLED neutral black background / inverse ink |
+| `obsidian/900` | `#0C0C0C` | Full-screen onboarding & settings canvas |
+| `obsidian/850` | `rgba(18, 18, 18, 0.85)` | Elevated translucent dark glass cards & dropdowns |
+| `obsidian/800` | `rgba(24, 24, 24, 0.72)` | Standard frosted neutral glass containers |
+| `obsidian/750` | `rgba(34, 34, 34, 0.55)` | Subtle pills & inactive rows |
+| `obsidian/sheet` | `rgba(17, 17, 17, 0.96)` | Flush mobile Bottom Card Sheets |
+| `obsidian/matte` | `rgba(28, 28, 28, 0.80)` | Top-anchored Control Center translucent tiles |
+| `obsidian/scrim` | `rgba(0, 0, 0, 0.72)` | Dimmed overlay scrim behind shades & sheets |
+| `ink/100` | `#F5F5F5` | Primary text & active icons |
+| `ink/72` | `#A8A8A8` | Secondary metadata, dates, quotes |
+| `ink/48` | `#6E6E6E` | Tertiary captions, inactive scrubber letters |
 | `ink/24` | `rgba(255, 255, 255, 0.24)` | Strong glass border / focus stroke |
 | `ink/14` | `rgba(255, 255, 255, 0.14)` | Standard hairline glass border (`1.dp`) |
 | `ink/08` | `rgba(255, 255, 255, 0.08)` | Subtle divider & inactive pill fill |

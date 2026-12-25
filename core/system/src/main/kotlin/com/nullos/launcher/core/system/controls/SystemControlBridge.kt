@@ -153,6 +153,32 @@ class SystemControlBridge @Inject constructor(
     fun openNotificationListenerSettings() = launchSettingsIntent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
     fun openDndSettings() = launchSettingsIntent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
 
+    /** Launches the user's installed system Clock app (TECNO/Pixel/Samsung/Xiaomi/AOSP). */
+    fun openClockApp() {
+        val alarmIntent = Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(alarmIntent) }.isSuccess) return
+
+        val knownClockPackages = listOf(
+            "com.transsion.deskclock",
+            "com.google.android.deskclock",
+            "com.android.deskclock",
+            "com.sec.android.app.clockpackage",
+            "com.oneplus.deskclock",
+            "com.miui.clock",
+            "com.coloros.alarmclock",
+        )
+        val pm = context.packageManager
+        for (pkg in knownClockPackages) {
+            val launch = pm.getLaunchIntentForPackage(pkg)
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (runCatching { context.startActivity(launch) }.isSuccess) return
+            }
+        }
+    }
+
     fun openWriteSettingsPermission() {
         val intent = Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).apply {
             data = Uri.parse("package:${context.packageName}")

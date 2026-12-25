@@ -1,5 +1,12 @@
 package com.nullos.launcher.feature.home
 
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -10,7 +17,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,7 +30,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.Grain
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
@@ -44,17 +49,21 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nullos.launcher.core.designsystem.R
+import com.nullos.launcher.core.designsystem.component.NullMonochromeColorFilter
 import com.nullos.launcher.core.designsystem.theme.NullColors
 import com.nullos.launcher.core.designsystem.theme.NullFonts
 import com.nullos.launcher.core.domain.model.ClockStyle
@@ -78,11 +87,13 @@ fun TopWidgetPager(
     weather: WeatherSnapshot,
     mediaState: MediaState,
     albumArt: ImageBitmap?,
+    onTapClock: () -> Unit,
     onLongPressClock: () -> Unit,
     onToggleMediaPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val view = LocalView.current
     var nowTime by remember { mutableStateOf(LocalTime.now()) }
     var nowDate by remember { mutableStateOf(LocalDate.now()) }
 
@@ -96,21 +107,24 @@ fun TopWidgetPager(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(132.dp),
+                .height(126.dp),
         ) { page ->
             if (page == 0) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .combinedClickable(
-                            onClick = {},
-                            onLongClick = onLongPressClock,
+                            onClick = onTapClock,
+                            onLongClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                onLongPressClock()
+                            },
                         ),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -130,7 +144,7 @@ fun TopWidgetPager(
             }
         }
 
-        // Dot-only pagination indicator (zero "swipe for..." text label per user spec)
+        // Minimal dot-only pager indicator
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -140,39 +154,101 @@ fun TopWidgetPager(
                 Box(
                     modifier = Modifier
                         .width(if (selected) 16.dp else 5.dp)
-                        .height(4.dp)
+                        .height(3.5.dp)
                         .clip(CircleShape)
-                        .background(if (selected) NullColors.PureWhite else Color.White.copy(alpha = 0.34f))
+                        .background(if (selected) NullColors.PureWhite else Color.White.copy(alpha = 0.30f))
                 )
             }
         }
     }
 }
 
+/**
+ * Clean custom monochrome weather glyph (replaces broken Material Grain dots).
+ */
 @Composable
-private fun WeatherInlineChip(weather: WeatherSnapshot, compactMono: Boolean = false) {
-    val icon = when (weather.condition) {
-        WeatherCondition.CLEAR -> Icons.Rounded.WbSunny
-        WeatherCondition.RAIN -> Icons.Rounded.Grain
-        WeatherCondition.STORM -> Icons.Rounded.Thunderstorm
-        else -> Icons.Rounded.Cloud
+fun WeatherGlyph(
+    condition: WeatherCondition,
+    tint: Color = NullColors.InkPrimary,
+    size: Dp = 15.dp,
+) {
+    when (condition) {
+        WeatherCondition.CLEAR -> {
+            Icon(Icons.Rounded.WbSunny, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+        }
+        WeatherCondition.STORM -> {
+            Icon(Icons.Rounded.Thunderstorm, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+        }
+        WeatherCondition.RAIN -> {
+            Canvas(modifier = Modifier.size(size)) {
+                val w = this.size.width
+                val h = this.size.height
+                // Minimal cloud puff
+                drawCircle(color = tint, radius = w * 0.22f, center = Offset(w * 0.34f, h * 0.38f))
+                drawCircle(color = tint, radius = w * 0.26f, center = Offset(w * 0.56f, h * 0.32f))
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.14f, h * 0.36f),
+                    size = Size(w * 0.72f, h * 0.26f),
+                    cornerRadius = CornerRadius(h * 0.15f, h * 0.15f),
+                )
+                // Clean diagonal rain streaks
+                val strokeW = (w * 0.09f).coerceAtLeast(1.4f)
+                listOf(0.28f, 0.50f, 0.72f).forEach { xFrac ->
+                    drawLine(
+                        color = tint,
+                        start = Offset(w * xFrac, h * 0.72f),
+                        end = Offset(w * (xFrac - 0.08f), h * 0.94f),
+                        strokeWidth = strokeW,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+        }
+        WeatherCondition.PARTLY_CLOUDY -> {
+            Canvas(modifier = Modifier.size(size)) {
+                val w = this.size.width
+                val h = this.size.height
+                // Subtle sun ring peeking top-right
+                drawCircle(
+                    color = tint.copy(alpha = 0.85f),
+                    radius = w * 0.20f,
+                    center = Offset(w * 0.72f, h * 0.28f),
+                )
+                // Cloud foreground
+                drawCircle(color = tint, radius = w * 0.22f, center = Offset(w * 0.34f, h * 0.54f))
+                drawCircle(color = tint, radius = w * 0.26f, center = Offset(w * 0.54f, h * 0.48f))
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.12f, h * 0.52f),
+                    size = Size(w * 0.70f, h * 0.28f),
+                    cornerRadius = CornerRadius(h * 0.16f, h * 0.16f),
+                )
+            }
+        }
+        WeatherCondition.CLOUDY, WeatherCondition.UNKNOWN -> {
+            Icon(Icons.Rounded.Cloud, contentDescription = null, tint = tint, modifier = Modifier.size(size))
+        }
     }
+}
+
+@Composable
+fun WeatherInlineChip(
+    weather: WeatherSnapshot,
+    compactMono: Boolean = false,
+    tint: Color = NullColors.InkPrimary,
+) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = NullColors.InkPrimary,
-            modifier = Modifier.size(15.dp),
-        )
+        WeatherGlyph(condition = weather.condition, tint = tint, size = if (compactMono) 13.dp else 15.dp)
         Text(
             text = weather.displayTemp,
-            color = NullColors.InkPrimary,
+            color = tint,
             fontFamily = if (compactMono) NullFonts.Mono else NullFonts.Sans,
             fontWeight = FontWeight.Medium,
-            fontSize = if (compactMono) 12.sp else 14.sp,
+            fontSize = if (compactMono) 11.5.sp else 13.5.sp,
         )
     }
 }
@@ -196,27 +272,27 @@ private fun ClockStyleRenderer(
                     text = "$hh:$mm",
                     color = NullColors.InkPrimary,
                     fontWeight = FontWeight.Light,
-                    fontSize = 68.sp,
-                    lineHeight = 72.sp,
-                    letterSpacing = (-2.4).sp,
+                    fontSize = 64.sp,
+                    lineHeight = 68.sp,
+                    letterSpacing = (-2.2).sp,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(text = "$dateShort  ·", color = NullColors.InkSecondary, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text(text = "$dateShort  ·", color = NullColors.InkSecondary, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
                     WeatherInlineChip(weather)
                 }
             }
         }
 
         ClockStyle.SPLIT_FLAP -> {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     listOf(hh, mm).forEach { digits ->
                         Box(
                             modifier = Modifier
-                                .size(width = 92.dp, height = 84.dp)
+                                .size(width = 86.dp, height = 78.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(NullColors.Obsidian850)
                                 .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(14.dp)),
@@ -226,7 +302,7 @@ private fun ClockStyleRenderer(
                                 text = digits,
                                 color = NullColors.PureWhite,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 52.sp,
+                                fontSize = 48.sp,
                                 letterSpacing = (-1).sp,
                             )
                             Box(
@@ -242,7 +318,7 @@ private fun ClockStyleRenderer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(text = "$dateUpper  ·", color = NullColors.InkSecondary, fontFamily = NullFonts.Mono, fontSize = 11.5.sp)
+                    Text(text = "$dateUpper  ·", color = NullColors.InkSecondary, fontFamily = NullFonts.Mono, fontSize = 11.sp)
                     WeatherInlineChip(weather, compactMono = true)
                 }
             }
@@ -250,12 +326,12 @@ private fun ClockStyleRenderer(
 
         ClockStyle.DOT_MATRIX -> {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                DotMatrixTimeDisplay(hh = hh, mm = mm)
+                DotMatrixTimeDisplay(hh = hh, mm = mm, widthDp = 200.dp, heightDp = 58.dp, cellPx = 11f, dotRadius = 3.4f)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(text = "$dateUpper  ·", color = NullColors.InkSecondary, fontFamily = NullFonts.Mono, fontSize = 11.5.sp)
+                    Text(text = "$dateUpper  ·", color = NullColors.InkSecondary, fontFamily = NullFonts.Mono, fontSize = 11.sp)
                     WeatherInlineChip(weather, compactMono = true)
                 }
             }
@@ -273,13 +349,13 @@ private fun ClockStyleRenderer(
                         color = NullColors.PureWhite,
                         fontFamily = NullFonts.Serif,
                         fontStyle = FontStyle.Italic,
-                        fontSize = 46.sp,
+                        fontSize = 44.sp,
                     )
                     Text(
                         text = mm,
                         color = NullColors.InkSecondary,
                         fontWeight = FontWeight.Light,
-                        fontSize = 36.sp,
+                        fontSize = 34.sp,
                         modifier = Modifier.padding(bottom = 4.dp),
                     )
                 }
@@ -290,7 +366,7 @@ private fun ClockStyleRenderer(
                     Text(
                         text = date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH)) + "  ·",
                         color = NullColors.InkSecondary,
-                        fontSize = 13.5.sp,
+                        fontSize = 13.sp,
                     )
                     WeatherInlineChip(weather)
                 }
@@ -303,15 +379,15 @@ private fun ClockStyleRenderer(
                     text = "$hh:$mm",
                     color = NullColors.PureWhite,
                     fontWeight = FontWeight.Black,
-                    fontSize = 72.sp,
-                    lineHeight = 72.sp,
-                    letterSpacing = (-3.5).sp,
+                    fontSize = 68.sp,
+                    lineHeight = 68.sp,
+                    letterSpacing = (-3.2).sp,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(text = "$dateUpper  ·", color = NullColors.InkSecondary, fontFamily = NullFonts.Mono, fontSize = 11.5.sp, letterSpacing = 1.sp)
+                    Text(text = "$dateUpper  ·", color = NullColors.InkSecondary, fontFamily = NullFonts.Mono, fontSize = 11.sp, letterSpacing = 1.sp)
                     WeatherInlineChip(weather, compactMono = true)
                 }
             }
@@ -320,40 +396,12 @@ private fun ClockStyleRenderer(
         ClockStyle.RADIAL -> {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Box(modifier = Modifier.size(104.dp), contentAlignment = Alignment.Center) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        val cx = size.width / 2f
-                        val cy = size.height / 2f
-                        val r = size.minDimension / 2f - 4f
-                        for (i in 0 until 24) {
-                            val angle = (i * 15.0 - 90.0) * PI / 180.0
-                            val major = i % 6 == 0
-                            val len = if (major) 9f else 5f
-                            val sx = cx + (r - len) * cos(angle).toFloat()
-                            val sy = cy + (r - len) * sin(angle).toFloat()
-                            val ex = cx + r * cos(angle).toFloat()
-                            val ey = cy + r * sin(angle).toFloat()
-                            drawLine(
-                                color = Color.White.copy(alpha = if (major) 0.85f else 0.28f),
-                                start = Offset(sx, sy),
-                                end = Offset(ex, ey),
-                                strokeWidth = if (major) 2.2f else 1.2f,
-                            )
-                        }
-                    }
-                    Text(
-                        text = "$hh:$mm",
-                        color = NullColors.PureWhite,
-                        fontFamily = NullFonts.Mono,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 18.sp,
-                    )
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(text = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)), color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
-                    Text(text = date.format(DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH)), color = NullColors.InkSecondary, fontSize = 14.sp)
+                RadialClockDial(text = "$hh:$mm", dialSize = 98.dp, fontSizeSp = 17f)
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(text = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)), color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                    Text(text = date.format(DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH)), color = NullColors.InkSecondary, fontSize = 13.5.sp)
                     WeatherInlineChip(weather)
                 }
             }
@@ -362,15 +410,15 @@ private fun ClockStyleRenderer(
         ClockStyle.SERIF_STACK -> {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy((-8).dp)) {
-                    Text(text = hh, color = NullColors.PureWhite, fontFamily = NullFonts.Serif, fontSize = 52.sp, lineHeight = 50.sp)
-                    Text(text = mm, color = NullColors.InkSecondary, fontFamily = NullFonts.Serif, fontSize = 52.sp, lineHeight = 50.sp)
+                    Text(text = hh, color = NullColors.PureWhite, fontFamily = NullFonts.Serif, fontSize = 48.sp, lineHeight = 46.sp)
+                    Text(text = mm, color = NullColors.InkSecondary, fontFamily = NullFonts.Serif, fontSize = 48.sp, lineHeight = 46.sp)
                 }
-                Box(modifier = Modifier.width(1.dp).height(72.dp).background(NullColors.BorderGlassStrong))
+                Box(modifier = Modifier.width(1.dp).height(68.dp).background(NullColors.BorderGlassStrong))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(text = dateShort, color = NullColors.PureWhite, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                    Text(text = dateShort, color = NullColors.PureWhite, fontWeight = FontWeight.Medium, fontSize = 14.5.sp)
                     WeatherInlineChip(weather)
                 }
             }
@@ -380,10 +428,10 @@ private fun ClockStyleRenderer(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(text = "$hh:$mm", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 48.sp, lineHeight = 50.sp)
-                    Box(modifier = Modifier.padding(bottom = 8.dp)) { WeatherInlineChip(weather) }
+                    Text(text = "$hh:$mm", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 46.sp, lineHeight = 48.sp)
+                    Box(modifier = Modifier.padding(bottom = 7.dp)) { WeatherInlineChip(weather) }
                 }
                 val days = listOf(
                     DayOfWeek.MONDAY to "M",
@@ -394,12 +442,12 @@ private fun ClockStyleRenderer(
                     DayOfWeek.SATURDAY to "S",
                     DayOfWeek.SUNDAY to "S",
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                     days.forEach { (dow, label) ->
                         val isToday = dow == date.dayOfWeek
                         Box(
                             modifier = Modifier
-                                .size(26.dp)
+                                .size(24.dp)
                                 .clip(CircleShape)
                                 .background(if (isToday) NullColors.PureWhite else Color.White.copy(alpha = 0.08f)),
                             contentAlignment = Alignment.Center,
@@ -408,8 +456,8 @@ private fun ClockStyleRenderer(
                                 text = label,
                                 color = if (isToday) NullColors.PureBlack else NullColors.InkSecondary,
                                 fontFamily = NullFonts.Mono,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
                             )
                         }
                     }
@@ -417,7 +465,7 @@ private fun ClockStyleRenderer(
                         text = date.format(DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH)),
                         color = NullColors.InkSecondary,
                         fontSize = 12.sp,
-                        modifier = Modifier.padding(start = 4.dp),
+                        modifier = Modifier.padding(start = 3.dp),
                     )
                 }
             }
@@ -426,8 +474,190 @@ private fun ClockStyleRenderer(
 }
 
 /**
- * Real grooved black vinyl record covered EXACTLY 50% on the left by the cropped album cover sleeve,
- * leaving the right 50% semicircle + white center label & spindle hole exposed beside live serif lyrics.
+ * Genuine distinct visual miniature preview for each of the 8 Clock Styles inside the bottom picker sheet.
+ */
+@Composable
+fun ClockStyleMiniPreview(
+    style: ClockStyle,
+    time: LocalTime,
+    date: LocalDate,
+    weather: WeatherSnapshot,
+) {
+    val hh = time.format(DateTimeFormatter.ofPattern("HH"))
+    val mm = time.format(DateTimeFormatter.ofPattern("mm"))
+    val shortDate = date.format(DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH))
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            when (style) {
+                ClockStyle.MINIMAL -> {
+                    Text(
+                        text = "$hh:$mm",
+                        color = NullColors.PureWhite,
+                        fontWeight = FontWeight.Light,
+                        fontSize = 28.sp,
+                        letterSpacing = (-1.2).sp,
+                    )
+                }
+                ClockStyle.SPLIT_FLAP -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        listOf(hh, mm).forEach { digits ->
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 36.dp, height = 34.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color.Black.copy(alpha = 0.72f))
+                                    .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(7.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(text = digits, color = NullColors.PureWhite, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(Color.Black))
+                            }
+                        }
+                    }
+                }
+                ClockStyle.DOT_MATRIX -> {
+                    DotMatrixTimeDisplay(hh = hh, mm = mm, widthDp = 124.dp, heightDp = 38.dp, cellPx = 7.4f, dotRadius = 2.25f)
+                }
+                ClockStyle.EDITORIAL -> {
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Text(
+                            text = hourToWord(time.hour),
+                            color = NullColors.PureWhite,
+                            fontFamily = NullFonts.Serif,
+                            fontStyle = FontStyle.Italic,
+                            fontSize = 24.sp,
+                        )
+                        Text(
+                            text = mm,
+                            color = NullColors.InkSecondary,
+                            fontWeight = FontWeight.Light,
+                            fontSize = 18.sp,
+                            modifier = Modifier.padding(bottom = 2.dp),
+                        )
+                    }
+                }
+                ClockStyle.SWISS_TALL -> {
+                    Text(
+                        text = "$hh:$mm",
+                        color = NullColors.PureWhite,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 30.sp,
+                        letterSpacing = (-2).sp,
+                    )
+                }
+                ClockStyle.RADIAL -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RadialClockDial(text = "$hh:$mm", dialSize = 42.dp, fontSizeSp = 8.5f)
+                        Text(text = shortDate, color = NullColors.InkSecondary, fontSize = 11.sp)
+                    }
+                }
+                ClockStyle.SERIF_STACK -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy((-4).dp)) {
+                            Text(text = hh, color = NullColors.PureWhite, fontFamily = NullFonts.Serif, fontSize = 20.sp, lineHeight = 20.sp)
+                            Text(text = mm, color = NullColors.InkSecondary, fontFamily = NullFonts.Serif, fontSize = 20.sp, lineHeight = 20.sp)
+                        }
+                        Box(modifier = Modifier.width(1.dp).height(30.dp).background(NullColors.BorderGlassStrong))
+                        Text(text = shortDate, color = NullColors.InkSecondary, fontSize = 11.sp)
+                    }
+                }
+                ClockStyle.WEEK_STRIP -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(text = "$hh:$mm", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            listOf("M", "T", "W", "T", "F", "S", "S").forEachIndexed { idx, ch ->
+                                val isToday = idx + 1 == date.dayOfWeek.value
+                                Box(
+                                    modifier = Modifier
+                                        .size(13.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isToday) NullColors.PureWhite else Color.White.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = ch,
+                                        color = if (isToday) NullColors.PureBlack else NullColors.InkTertiary,
+                                        fontSize = 7.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(text = "$shortDate ·", color = NullColors.InkSecondary, fontSize = 10.5.sp)
+            WeatherInlineChip(weather, compactMono = true, tint = NullColors.InkSecondary)
+        }
+    }
+}
+
+@Composable
+private fun RadialClockDial(
+    text: String,
+    dialSize: Dp,
+    fontSizeSp: Float,
+) {
+    Box(modifier = Modifier.size(dialSize), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            val r = size.minDimension / 2f - 2f
+            val majorLen = (r * 0.17f).coerceAtLeast(3f)
+            val minorLen = (r * 0.09f).coerceAtLeast(1.8f)
+            for (i in 0 until 24) {
+                val angle = (i * 15.0 - 90.0) * PI / 180.0
+                val major = i % 6 == 0
+                val len = if (major) majorLen else minorLen
+                val sx = cx + (r - len) * cos(angle).toFloat()
+                val sy = cy + (r - len) * sin(angle).toFloat()
+                val ex = cx + r * cos(angle).toFloat()
+                val ey = cy + r * sin(angle).toFloat()
+                drawLine(
+                    color = Color.White.copy(alpha = if (major) 0.85f else 0.28f),
+                    start = Offset(sx, sy),
+                    end = Offset(ex, ey),
+                    strokeWidth = if (major) 2f else 1f,
+                )
+            }
+        }
+        Text(
+            text = text,
+            color = NullColors.PureWhite,
+            fontFamily = NullFonts.Mono,
+            fontWeight = FontWeight.Bold,
+            fontSize = fontSizeSp.sp,
+        )
+    }
+}
+
+/**
+ * Real grooved black vinyl record covered 50% on the left by the cropped album cover sleeve,
+ * spinning smoothly while playing, beside real Times-style serif lyrics/track readout.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -437,7 +667,15 @@ fun RealVinylLyricsWidget(
     onTapWidget: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val monoFilter = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
+    val rotation = if (mediaState.isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "vinylSpin")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(9_000, easing = LinearEasing), RepeatMode.Restart),
+            label = "vinylDeg",
+        ).value
+    } else 0f
 
     Row(
         modifier = modifier
@@ -446,32 +684,30 @@ fun RealVinylLyricsWidget(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Exact 50%-covered vinyl geometry: 118dp vinyl centered right on the 46dp sleeve edge!
         Box(
             modifier = Modifier
-                .width(108.dp)
-                .height(118.dp)
+                .width(106.dp)
+                .height(114.dp)
                 .clipToBounds(),
         ) {
-            // 118x118 real glossy grooved vinyl offset at x = 46 - 59 = -13dp so left 50% sits behind sleeve!
             Image(
                 painter = painterResource(id = R.drawable.vinyl_record_disc),
                 contentDescription = "Vinyl Record",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .size(118.dp)
-                    .offset(x = (-13).dp, y = 0.dp),
+                    .size(114.dp)
+                    .offset(x = (-12).dp, y = 0.dp)
+                    .graphicsLayer { rotationZ = rotation },
             )
 
-            // Cropped album sleeve covering exact left 50% of the vinyl (width = 46dp)
             Box(
                 modifier = Modifier
-                    .width(46.dp)
-                    .height(118.dp)
+                    .width(45.dp)
+                    .height(114.dp)
                     .shadow(elevation = 8.dp, shape = RoundedCornerShape(5.dp))
                     .clip(RoundedCornerShape(5.dp))
-                    .background(Color(0xFFE8EDF2))
-                    .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(5.dp)),
+                    .background(Color(0xFF1D1D1D))
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(5.dp)),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (albumArt != null) {
@@ -479,13 +715,13 @@ fun RealVinylLyricsWidget(
                         bitmap = albumArt,
                         contentDescription = mediaState.title,
                         contentScale = ContentScale.Crop,
-                        colorFilter = monoFilter,
+                        colorFilter = NullMonochromeColorFilter,
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
                     Text(
                         text = mediaState.artist.replace(" ", "\n"),
-                        color = Color(0xFF1A2129),
+                        color = NullColors.InkPrimary,
                         fontFamily = NullFonts.Serif,
                         fontSize = 10.sp,
                         lineHeight = 12.sp,
@@ -497,7 +733,6 @@ fun RealVinylLyricsWidget(
             }
         }
 
-        // Right-side serif lyrics / track readout
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -525,24 +760,34 @@ fun RealVinylLyricsWidget(
 }
 
 @Composable
-private fun DotMatrixTimeDisplay(hh: String, mm: String) {
-    val glyphs = mapOf(
-        '0' to listOf("111", "101", "101", "101", "111"),
-        '1' to listOf("010", "110", "010", "010", "111"),
-        '2' to listOf("111", "001", "111", "100", "111"),
-        '3' to listOf("111", "001", "111", "001", "111"),
-        '4' to listOf("101", "101", "111", "001", "001"),
-        '5' to listOf("111", "100", "111", "001", "111"),
-        '6' to listOf("111", "100", "111", "101", "111"),
-        '7' to listOf("111", "001", "001", "010", "010"),
-        '8' to listOf("111", "101", "111", "101", "111"),
-        '9' to listOf("111", "101", "111", "001", "111"),
-        ':' to listOf("0", "1", "0", "1", "0"),
-    )
+private fun DotMatrixTimeDisplay(
+    hh: String,
+    mm: String,
+    widthDp: Dp,
+    heightDp: Dp,
+    cellPx: Float,
+    dotRadius: Float,
+) {
+    val glyphs = remember {
+        mapOf(
+            '0' to listOf("111", "101", "101", "101", "111"),
+            '1' to listOf("010", "110", "010", "010", "111"),
+            '2' to listOf("111", "001", "111", "100", "111"),
+            '3' to listOf("111", "001", "111", "001", "111"),
+            '4' to listOf("101", "101", "111", "001", "001"),
+            '5' to listOf("111", "100", "111", "001", "111"),
+            '6' to listOf("111", "100", "111", "101", "111"),
+            '7' to listOf("111", "001", "001", "010", "010"),
+            '8' to listOf("111", "101", "111", "101", "111"),
+            '9' to listOf("111", "101", "111", "001", "111"),
+            ':' to listOf("0", "1", "0", "1", "0"),
+        )
+    }
     val text = "$hh:$mm"
-    Canvas(modifier = Modifier.width(210.dp).height(62.dp)) {
-        val cell = 11.5f
-        val dotR = 3.6f
+    Canvas(modifier = Modifier.width(widthDp).height(heightDp)) {
+        val scale = density / 3f
+        val cell = cellPx * scale.coerceAtLeast(0.8f)
+        val dot = dotRadius * scale.coerceAtLeast(0.8f)
         var cursorX = 0f
         text.forEach { ch ->
             val matrix = glyphs[ch] ?: return@forEach
@@ -551,14 +796,14 @@ private fun DotMatrixTimeDisplay(hh: String, mm: String) {
                 for (c in 0 until cols) {
                     val lit = matrix[r][c] == '1'
                     drawRoundRect(
-                        color = if (lit) Color.White else Color.White.copy(alpha = 0.10f),
+                        color = if (lit) Color.White else Color.White.copy(alpha = 0.12f),
                         topLeft = Offset(cursorX + c * cell, r * cell),
-                        size = Size(dotR * 2.2f, dotR * 2.2f),
-                        cornerRadius = CornerRadius(2.5f, 2.5f),
+                        size = Size(dot * 2.1f, dot * 2.1f),
+                        cornerRadius = CornerRadius(dot * 0.65f, dot * 0.65f),
                     )
                 }
             }
-            cursorX += (cols + 1.1f) * cell
+            cursorX += (cols + 1.05f) * cell
         }
     }
 }

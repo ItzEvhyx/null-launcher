@@ -39,7 +39,7 @@ class AppCatalogRepository @Inject constructor(
                 launchCount = custom?.launchCount ?: 0,
             )
         }
-    }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     suspend fun setFavorites(selectedKeys: List<ComponentKey>) {
         val capped = selectedKeys.distinctBy { it.stableId }.take(NullPreferences.MAX_FAVORITES)

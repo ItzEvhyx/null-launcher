@@ -3,9 +3,14 @@ package com.nullos.launcher.core.system.notifications
 import android.app.Notification
 import android.content.ComponentName
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import com.nullos.launcher.core.domain.model.InlineNotification
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +20,10 @@ import java.lang.ref.WeakReference
 object NotificationStore {
     private val _notifications = MutableStateFlow<List<InlineNotification>>(emptyList())
     val notifications: StateFlow<List<InlineNotification>> = _notifications.asStateFlow()
+
+    /** Captures live album cover bitmaps from active MediaStyle notifications (e.g., Spotify on Android 15). */
+    private val _mediaArtworkByPackage = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    val mediaArtworkByPackage: StateFlow<Map<String, ImageBitmap>> = _mediaArtworkByPackage.asStateFlow()
 
     @Volatile
     private var serviceRef: WeakReference<NullNotificationListenerService>? = null
@@ -29,6 +38,12 @@ object NotificationStore {
 
     fun publish(list: List<InlineNotification>) {
         _notifications.value = list
+    }
+
+    fun publishMediaArtwork(map: Map<String, ImageBitmap>) {
+        if (map.isNotEmpty()) {
+            _mediaArtworkByPackage.value = _mediaArtworkByPackage.value + map
+        }
     }
 
     fun dismiss(key: String) {
@@ -74,6 +89,21 @@ class NullNotificationListenerService : NotificationListenerService() {
     private fun syncAll() {
         val active = runCatching { activeNotifications.orEmpty().toList() }.getOrDefault(emptyList())
         val pm = packageManager
+
+        // Extract album art from any active media notification (even ongoing ones)
+        val artMap = mutableMapOf<String, ImageBitmap>()
+        for (sbn in active) {
+            val extras = sbn.notification.extras
+            val hasMediaSession = extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
+            if (hasMediaSession) {
+                val bmp = extractLargeBitmap(sbn.notification)
+                if (bmp != null) {
+                    artMap[sbn.packageName] = bmp.asImageBitmap()
+                }
+            }
+        }
+        NotificationStore.publishMediaArtwork(artMap)
+
         val mapped = active
             .filter { sbn ->
                 sbn.packageName != packageName &&
@@ -113,5 +143,23 @@ class NullNotificationListenerService : NotificationListenerService() {
                 )
             }
         NotificationStore.publish(mapped)
+    }
+
+    private fun extractLargeBitmap(notification: Notification): Bitmap? {
+        return runCatching {
+            val icon = notification.getLargeIcon() ?: return null
+            val drawable = icon.loadDrawable(this) ?: return null
+            if (drawable is BitmapDrawable && drawable.bitmap != null) {
+                drawable.bitmap
+            } else {
+                val w = drawable.intrinsicWidth.coerceIn(64, 512)
+                val h = drawable.intrinsicHeight.coerceIn(64, 512)
+                val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(out)
+                drawable.setBounds(0, 0, w, h)
+                drawable.draw(canvas)
+                out
+            }
+        }.getOrNull()
     }
 }

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -15,13 +16,22 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nullos.launcher.core.designsystem.theme.NullColors
 import com.nullos.launcher.core.designsystem.theme.NullTheme
@@ -58,6 +68,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun applyImmersiveStatusBar(hideSystemStatusBar: Boolean) {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (hideSystemStatusBar) {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
+    private fun applyWallpaperBlur(blur: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                window.setBackgroundBlurRadius(if (blur) 64 else 0)
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -85,6 +114,8 @@ class MainActivity : ComponentActivity() {
                     onRequestLocationPermission = {
                         locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                     },
+                    onImmersiveStatusBarChanged = ::applyImmersiveStatusBar,
+                    onOverlayBlurChanged = ::applyWallpaperBlur,
                 )
             }
         }
@@ -112,6 +143,8 @@ private fun NullLauncherRoot(
     viewModel: LauncherViewModel,
     onRequestDefaultHome: () -> Unit,
     onRequestLocationPermission: () -> Unit,
+    onImmersiveStatusBarChanged: (Boolean) -> Unit,
+    onOverlayBlurChanged: (Boolean) -> Unit,
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val allApps by viewModel.allApps.collectAsStateWithLifecycle()
@@ -128,6 +161,7 @@ private fun NullLauncherRoot(
     val routeOverride by viewModel.routeOverride.collectAsStateWithLifecycle()
     val skippedDefaultHome by viewModel.skippedDefaultHome.collectAsStateWithLifecycle()
     val unlockRippleNonce by viewModel.unlockRippleNonce.collectAsStateWithLifecycle()
+    val homeResetNonce by viewModel.homeResetNonce.collectAsStateWithLifecycle()
     val externalSheetRequest by viewModel.externalSheetRequest.collectAsStateWithLifecycle()
 
     val effectiveRoute = when {
@@ -139,6 +173,12 @@ private fun NullLauncherRoot(
             else -> LauncherRoute.PICK_FAVORITES
         }
         else -> LauncherRoute.HOME
+    }
+
+    // Hide system status bar on Home when Top Swipe Controls override is enabled
+    val hideSystemStatusBar = effectiveRoute == LauncherRoute.HOME && (prefs?.immersiveTopSwipeOverride == true)
+    LaunchedEffect(hideSystemStatusBar) {
+        onImmersiveStatusBarChanged(hideSystemStatusBar)
     }
 
     BackHandler(enabled = effectiveRoute != LauncherRoute.DEFAULT_HOME) {
@@ -156,115 +196,130 @@ private fun NullLauncherRoot(
         }
     }
 
-    when (effectiveRoute) {
-        LauncherRoute.LOADING -> {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(NullColors.Obsidian950),
-            )
-        }
+    AnimatedContent(
+        targetState = effectiveRoute,
+        transitionSpec = {
+            fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
+        },
+        label = "launcherRoute",
+    ) { route ->
+        when (route) {
+            LauncherRoute.LOADING -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(NullColors.Obsidian950),
+                )
+            }
 
-        LauncherRoute.DEFAULT_HOME -> {
-            DefaultHomeStepScreen(
-                isAlreadyDefault = permissionState.isDefaultHome,
-                onRequestDefaultHome = onRequestDefaultHome,
-                onContinue = viewModel::continueFromDefaultHome,
-            )
-        }
+            LauncherRoute.DEFAULT_HOME -> {
+                DefaultHomeStepScreen(
+                    isAlreadyDefault = permissionState.isDefaultHome,
+                    onRequestDefaultHome = onRequestDefaultHome,
+                    onContinue = viewModel::continueFromDefaultHome,
+                )
+            }
 
-        LauncherRoute.WELCOME -> {
-            StillBreathWelcomeScreen(
-                onFinished = viewModel::onWelcomeFinished,
-            )
-        }
+            LauncherRoute.WELCOME -> {
+                StillBreathWelcomeScreen(
+                    onFinished = viewModel::onWelcomeFinished,
+                )
+            }
 
-        LauncherRoute.PICK_FAVORITES -> {
-            PickFavoritesScreen(
-                allApps = allApps,
-                initialSelectedKeys = favorites.map { it.key },
-                loadIcon = viewModel::loadIcon,
-                onConfirmSelection = viewModel::saveFavoritesAndEnterHome,
-                onSkip = viewModel::skipFavoritesAndEnterHome,
-            )
-        }
+            LauncherRoute.PICK_FAVORITES -> {
+                PickFavoritesScreen(
+                    allApps = allApps,
+                    initialSelectedKeys = favorites.map { it.key },
+                    getCachedIcon = viewModel::getCachedIcon,
+                    loadIcon = viewModel::loadIcon,
+                    onConfirmSelection = viewModel::saveFavoritesAndEnterHome,
+                    onSkip = viewModel::skipFavoritesAndEnterHome,
+                )
+            }
 
-        LauncherRoute.SETTINGS -> {
-            val activePrefs = prefs ?: return
-            val defaultBrowserLabel = browsers
-                .firstOrNull { it.packageName == activePrefs.defaultBrowserPackage }
-                ?.label
-            NullSettingsScreen(
-                preferences = activePrefs,
-                favoriteCount = favorites.size,
-                hiddenApps = hiddenApps,
-                permissionState = permissionState,
-                defaultBrowserLabel = defaultBrowserLabel,
-                onBack = viewModel::closeOverrideToHome,
-                onEditFavorites = viewModel::openEditFavoritesFromSettings,
-                onOpenClockStyles = { viewModel.openHomeSheetFromSettings(ActiveSheet.CLOCK_STYLES) },
-                onOpenEditQuote = { viewModel.openHomeSheetFromSettings(ActiveSheet.EDIT_QUOTE) },
-                onToggleUnlockRipple = viewModel::setUnlockRippleEnabled,
-                onTestUnlockRipple = viewModel::previewUnlockRippleFromSettings,
-                onOpenBrowserPicker = { viewModel.openHomeSheetFromSettings(ActiveSheet.BROWSER_PICKER) },
-                onReplayWelcome = viewModel::replayWelcomeFromSettings,
-                onOpenPermissions = { viewModel.openHomeSheetFromSettings(ActiveSheet.PERMISSIONS) },
-                onUnhideApp = viewModel::unhideApp,
-            )
-        }
+            LauncherRoute.SETTINGS -> {
+                val activePrefs = prefs ?: return@AnimatedContent
+                val defaultBrowserLabel = browsers
+                    .firstOrNull { it.packageName == activePrefs.defaultBrowserPackage }
+                    ?.label
+                NullSettingsScreen(
+                    preferences = activePrefs,
+                    favoriteCount = favorites.size,
+                    hiddenApps = hiddenApps,
+                    permissionState = permissionState,
+                    defaultBrowserLabel = defaultBrowserLabel,
+                    onBack = viewModel::closeOverrideToHome,
+                    onEditFavorites = viewModel::openEditFavoritesFromSettings,
+                    onOpenClockStyles = { viewModel.openHomeSheetFromSettings(ActiveSheet.CLOCK_STYLES) },
+                    onOpenEditQuote = { viewModel.openHomeSheetFromSettings(ActiveSheet.EDIT_QUOTE) },
+                    onToggleUnlockRipple = viewModel::setUnlockRippleEnabled,
+                    onTestUnlockRipple = viewModel::previewUnlockRippleFromSettings,
+                    onToggleImmersiveTopSwipe = viewModel::setImmersiveTopSwipeOverride,
+                    onOpenBrowserPicker = { viewModel.openHomeSheetFromSettings(ActiveSheet.BROWSER_PICKER) },
+                    onReplayWelcome = viewModel::replayWelcomeFromSettings,
+                    onOpenPermissions = { viewModel.openHomeSheetFromSettings(ActiveSheet.PERMISSIONS) },
+                    onUnhideApp = viewModel::unhideApp,
+                )
+            }
 
-        LauncherRoute.HOME -> {
-            val activePrefs = prefs ?: return
-            NullHomeScreen(
-                preferences = activePrefs,
-                allApps = allApps,
-                favorites = favorites,
-                alphabetIndex = alphabetIndex,
-                weather = weather,
-                mediaState = mediaState,
-                albumArt = albumArt,
-                notifications = notifications,
-                controlState = controlState,
-                permissionState = permissionState,
-                browsers = browsers,
-                unlockRippleNonce = unlockRippleNonce,
-                externalSheetRequest = externalSheetRequest,
-                onClearExternalSheetRequest = viewModel::clearExternalSheetRequest,
-                loadIcon = viewModel::loadIcon,
-                loadPackageIcon = viewModel::loadPackageIcon,
-                getShortcuts = viewModel::getShortcuts,
-                onLaunchApp = viewModel::launchApp,
-                onLaunchShortcut = viewModel::launchShortcut,
-                onUnpinFavorite = viewModel::unpinFavorite,
-                onMoveFavorite = viewModel::moveFavorite,
-                onOpenAppInfo = viewModel::openAppInfo,
-                onUninstallApp = viewModel::uninstallApp,
-                onSaveQuote = viewModel::saveQuote,
-                onResetQuote = viewModel::resetQuote,
-                onSelectClockStyle = viewModel::selectClockStyle,
-                onWebSearch = viewModel::performWebSearch,
-                onDismissGestureTip = viewModel::dismissGestureTip,
-                onOpenNullSettings = viewModel::openSettings,
-                onDismissNotification = viewModel::dismissNotification,
-                onClearAllNotifications = viewModel::clearAllNotifications,
-                onSetBrightness = viewModel::setBrightness,
-                onSetVolume = viewModel::setVolume,
-                onToggleFlashlight = viewModel::toggleFlashlight,
-                onToggleDnd = viewModel::toggleDnd,
-                onToggleSound = viewModel::toggleSound,
-                onToggleFocus = viewModel::toggleFocus,
-                onOpenWifi = viewModel::openWifi,
-                onOpenBluetooth = viewModel::openBluetooth,
-                onOpenBattery = viewModel::openBattery,
-                onOpenCast = viewModel::openCast,
-                onOpenLocation = viewModel::openLocationSettings,
-                onTogglePlayPause = viewModel::togglePlayPause,
-                onSkipPrev = viewModel::skipPrev,
-                onSkipNext = viewModel::skipNext,
-                onGrantNotificationAccess = viewModel::openNotificationListenerSettings,
-                onGrantLocation = onRequestLocationPermission,
-                onGrantWriteSettings = viewModel::openWriteSettingsPermission,
-            )
+            LauncherRoute.HOME -> {
+                val activePrefs = prefs ?: return@AnimatedContent
+                NullHomeScreen(
+                    preferences = activePrefs,
+                    allApps = allApps,
+                    favorites = favorites,
+                    alphabetIndex = alphabetIndex,
+                    weather = weather,
+                    mediaState = mediaState,
+                    albumArt = albumArt,
+                    notifications = notifications,
+                    controlState = controlState,
+                    permissionState = permissionState,
+                    browsers = browsers,
+                    unlockRippleNonce = unlockRippleNonce,
+                    homeResetNonce = homeResetNonce,
+                    externalSheetRequest = externalSheetRequest,
+                    onClearExternalSheetRequest = viewModel::clearExternalSheetRequest,
+                    onOverlayBlurChanged = onOverlayBlurChanged,
+                    getCachedIcon = viewModel::getCachedIcon,
+                    loadIcon = viewModel::loadIcon,
+                    getCachedPackageIcon = viewModel::getCachedPackageIcon,
+                    loadPackageIcon = viewModel::loadPackageIcon,
+                    fetchWebPreview = viewModel::fetchWebPreview,
+                    getShortcuts = viewModel::getShortcuts,
+                    onOpenClockApp = viewModel::openClockApp,
+                    onLaunchApp = viewModel::launchApp,
+                    onLaunchShortcut = viewModel::launchShortcut,
+                    onUnpinFavorite = viewModel::unpinFavorite,
+                    onMoveFavorite = viewModel::moveFavorite,
+                    onOpenAppInfo = viewModel::openAppInfo,
+                    onUninstallApp = viewModel::uninstallApp,
+                    onSaveQuote = viewModel::saveQuote,
+                    onResetQuote = viewModel::resetQuote,
+                    onSelectClockStyle = viewModel::selectClockStyle,
+                    onWebSearch = viewModel::performWebSearch,
+                    onOpenNullSettings = viewModel::openSettings,
+                    onDismissNotification = viewModel::dismissNotification,
+                    onClearAllNotifications = viewModel::clearAllNotifications,
+                    onSetBrightness = viewModel::setBrightness,
+                    onSetVolume = viewModel::setVolume,
+                    onToggleFlashlight = viewModel::toggleFlashlight,
+                    onToggleDnd = viewModel::toggleDnd,
+                    onToggleSound = viewModel::toggleSound,
+                    onToggleFocus = viewModel::toggleFocus,
+                    onOpenWifi = viewModel::openWifi,
+                    onOpenBluetooth = viewModel::openBluetooth,
+                    onOpenBattery = viewModel::openBattery,
+                    onOpenCast = viewModel::openCast,
+                    onOpenLocation = viewModel::openLocationSettings,
+                    onTogglePlayPause = viewModel::togglePlayPause,
+                    onSkipPrev = viewModel::skipPrev,
+                    onSkipNext = viewModel::skipNext,
+                    onGrantNotificationAccess = viewModel::openNotificationListenerSettings,
+                    onGrantLocation = onRequestLocationPermission,
+                    onGrantWriteSettings = viewModel::openWriteSettingsPermission,
+                )
+            }
         }
     }
 }

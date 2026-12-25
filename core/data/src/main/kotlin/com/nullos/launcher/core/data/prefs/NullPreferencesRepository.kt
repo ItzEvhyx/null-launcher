@@ -29,6 +29,7 @@ class NullPreferencesRepository @Inject constructor(
         val DEFAULT_BROWSER_PKG = stringPreferencesKey("default_browser_pkg")
         val UNLOCK_RIPPLE_ENABLED = booleanPreferencesKey("unlock_ripple_enabled")
         val SHOW_GESTURE_TIP = booleanPreferencesKey("show_gesture_tip")
+        val IMMERSIVE_TOP_SWIPE = booleanPreferencesKey("immersive_top_swipe")
     }
 
     val preferences: Flow<NullPreferences> = context.nullPrefsDataStore.data.map { p ->
@@ -39,7 +40,8 @@ class NullPreferencesRepository @Inject constructor(
             clockStyle = ClockStyle.fromId(p[Keys.CLOCK_STYLE]),
             defaultBrowserPackage = p[Keys.DEFAULT_BROWSER_PKG]?.takeIf { it.isNotBlank() },
             unlockRippleEnabled = p[Keys.UNLOCK_RIPPLE_ENABLED] ?: true,
-            showGestureTip = p[Keys.SHOW_GESTURE_TIP] ?: true,
+            showGestureTip = p[Keys.SHOW_GESTURE_TIP] ?: false,
+            immersiveTopSwipeOverride = p[Keys.IMMERSIVE_TOP_SWIPE] ?: true,
         )
     }
 
@@ -76,6 +78,10 @@ class NullPreferencesRepository @Inject constructor(
 
     suspend fun setUnlockRippleEnabled(enabled: Boolean) {
         context.nullPrefsDataStore.edit { it[Keys.UNLOCK_RIPPLE_ENABLED] = enabled }
+    }
+
+    suspend fun setImmersiveTopSwipeOverride(enabled: Boolean) {
+        context.nullPrefsDataStore.edit { it[Keys.IMMERSIVE_TOP_SWIPE] = enabled }
     }
 
     suspend fun dismissGestureTip() {

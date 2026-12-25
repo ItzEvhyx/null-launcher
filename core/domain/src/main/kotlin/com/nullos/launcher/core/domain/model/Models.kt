@@ -36,7 +36,7 @@ enum class ClockStyle(
     DOT_MATRIX("dot_matrix", "03", "Dot Matrix", "08:48"),
     EDITORIAL("editorial", "04", "Editorial", "eight 48"),
     SWISS_TALL("swiss_tall", "05", "Swiss Tall", "08:48"),
-    RADIAL("radial", "06", "Radial", "◎ 08:48"),
+    RADIAL("radial", "06", "Radial", "08:48"),
     SERIF_STACK("serif_stack", "07", "Serif Stack", "08·48"),
     WEEK_STRIP("week_strip", "08", "Week Strip", "08:48");
 
@@ -96,6 +96,14 @@ data class BrowserApp(
     val label: String,
 )
 
+data class WebSearchPreview(
+    val query: String,
+    val heading: String? = null,
+    val snippet: String? = null,
+    val suggestions: List<String> = emptyList(),
+    val isLoading: Boolean = false,
+)
+
 data class AppShortcutItem(
     val id: String,
     val packageName: String,
@@ -130,7 +138,8 @@ data class NullPreferences(
     val clockStyle: ClockStyle = ClockStyle.MINIMAL,
     val defaultBrowserPackage: String? = null,
     val unlockRippleEnabled: Boolean = true,
-    val showGestureTip: Boolean = true,
+    val showGestureTip: Boolean = false,
+    val immersiveTopSwipeOverride: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_QUOTE = "Edit your quote here"

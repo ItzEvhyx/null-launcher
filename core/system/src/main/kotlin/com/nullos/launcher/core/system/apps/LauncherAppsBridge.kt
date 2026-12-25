@@ -38,6 +38,7 @@ data class RawInstalledApp(
     val label: String,
     val userHandle: UserHandle,
     val componentName: ComponentName,
+    val activityInfo: LauncherActivityInfo,
 )
 
 @Singleton
@@ -46,12 +47,12 @@ class LauncherAppsBridge @Inject constructor(
 ) {
     private val launcherApps = context.getSystemService(LauncherApps::class.java)
     private val userManager = context.getSystemService(UserManager::class.java)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _installedApps = MutableStateFlow<List<RawInstalledApp>>(emptyList())
     val installedApps: StateFlow<List<RawInstalledApp>> = _installedApps.asStateFlow()
 
-    private val iconCache = LruCache<String, ImageBitmap>(220)
+    private val iconCache = LruCache<String, ImageBitmap>(320)
     private val appLookup = mutableMapOf<String, RawInstalledApp>()
 
     private val callback = object : LauncherApps.Callback() {
@@ -84,6 +85,7 @@ class LauncherAppsBridge @Inject constructor(
                         label = info.label?.toString()?.trim().orEmpty().ifBlank { comp.packageName },
                         userHandle = profile,
                         componentName = comp,
+                        activityInfo = info,
                     )
                 }
             }
@@ -93,20 +95,31 @@ class LauncherAppsBridge @Inject constructor(
                 sorted.forEach { appLookup[it.key.stableId] = it }
             }
             _installedApps.value = sorted
+
+            // Pre-warm icon cache in background so All Apps, Wave Scrubber & Pick Favorites scroll at 120Hz with zero stutter
+            for (item in sorted) {
+                if (iconCache.get(item.key.stableId) == null) {
+                    runCatching {
+                        val drawable = item.activityInfo.getBadgedIcon(0)
+                        iconCache.put(item.key.stableId, drawable.toSquareBitmap(96).asImageBitmap())
+                    }
+                }
+            }
         }
     }
 
+    /** Instant synchronous lookup for zero-jank Compose rendering. */
+    fun getCachedIcon(key: ComponentKey): ImageBitmap? = iconCache.get(key.stableId)
+
+    fun getCachedPackageIcon(packageName: String): ImageBitmap? = iconCache.get("pkg:$packageName")
+
     suspend fun loadIcon(key: ComponentKey): ImageBitmap? {
         iconCache.get(key.stableId)?.let { return it }
-        return withContext(Dispatchers.Default) {
+        return withContext(Dispatchers.IO) {
+            iconCache.get(key.stableId)?.let { return@withContext it }
             val raw = synchronized(appLookup) { appLookup[key.stableId] } ?: return@withContext null
-            val info: LauncherActivityInfo = runCatching {
-                launcherApps.getActivityList(raw.componentName.packageName, raw.userHandle)
-                    .firstOrNull { it.componentName == raw.componentName }
-            }.getOrNull() ?: return@withContext null
-
-            val drawable = runCatching { info.getBadgedIcon(0) }.getOrNull() ?: return@withContext null
-            val bmp = drawable.toSquareBitmap(128).asImageBitmap()
+            val drawable = runCatching { raw.activityInfo.getBadgedIcon(0) }.getOrNull() ?: return@withContext null
+            val bmp = drawable.toSquareBitmap(96).asImageBitmap()
             iconCache.put(key.stableId, bmp)
             bmp
         }
@@ -115,10 +128,11 @@ class LauncherAppsBridge @Inject constructor(
     suspend fun loadPackageIcon(packageName: String): ImageBitmap? {
         val cacheKey = "pkg:$packageName"
         iconCache.get(cacheKey)?.let { return it }
-        return withContext(Dispatchers.Default) {
+        return withContext(Dispatchers.IO) {
+            iconCache.get(cacheKey)?.let { return@withContext it }
             val drawable = runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull()
                 ?: return@withContext null
-            val bmp = drawable.toSquareBitmap(128).asImageBitmap()
+            val bmp = drawable.toSquareBitmap(96).asImageBitmap()
             iconCache.put(cacheKey, bmp)
             bmp
         }
