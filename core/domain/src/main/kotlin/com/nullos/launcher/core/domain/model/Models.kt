@@ -145,6 +145,7 @@ data class PermissionState(
     val hasNotificationAccess: Boolean = false,
     val hasLocationPermission: Boolean = false,
     val hasWriteSettings: Boolean = false,
+    val hasWallpaperBlurAccess: Boolean = false,
 )
 
 data class NullPreferences(

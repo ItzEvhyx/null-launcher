@@ -3,6 +3,12 @@ package com.nullos.launcher.feature.home
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -80,7 +86,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
@@ -102,6 +112,13 @@ import com.nullos.launcher.core.domain.model.MediaState
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
+
+// Hyprland-style translucent glass tint + luminous top-sheen hairline border
+private val GlassCardBg = Color(0x8A131313)
+private val GlassCardCompactBg = Color(0x73141414)
+private val GlassBorderBrush = Brush.verticalGradient(
+    listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.06f))
+)
 
 @Composable
 fun UnlockRippleOverlay(
@@ -189,14 +206,41 @@ fun SystemShadeOverlay(
         if (next != mode) onSwitchMode(next)
     }
 
+    val shadeNestedScroll = remember {
+        var overscrollUp = 0f
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    if (available.y < 0f) {
+                        overscrollUp += available.y
+                        if (overscrollUp < -95f) {
+                            overscrollUp = 0f
+                            onDismissShade()
+                        }
+                    } else if (available.y > 0f) {
+                        overscrollUp = 0f
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                overscrollUp = 0f
+                return Velocity.Zero
+            }
+        }
+    }
+
+    // Translucent Hyprland-style dark glass (~58% opacity so blurred/bent wallpaper glows through!)
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xE80A0A0A), Color(0xF0080808), Color(0xEA0A0A0A))
+                    listOf(Color(0x96080808), Color(0xA6070707), Color(0x99080808))
                 )
             )
+            .nestedScroll(shadeNestedScroll)
             .pointerInput(Unit) {
                 detectTapGestures { onDismissShade() }
             }
@@ -217,37 +261,65 @@ fun SystemShadeOverlay(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
+            // Smooth Left <-> Right Sliding Segmented Pill driven continuously by pager offset!
+            val slideFraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+            var trackWidthPx by remember { mutableFloatStateOf(0f) }
+
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(38.dp)
+                    .height(40.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(1.dp, NullColors.BorderGlass, CircleShape)
-                    .padding(3.dp),
+                    .background(Color(0x88141414))
+                    .border(1.dp, GlassBorderBrush, CircleShape)
+                    .padding(3.dp)
+                    .onSizeChanged { trackWidthPx = it.width.toFloat() },
             ) {
-                listOf(
-                    0 to "Notifications",
-                    1 to "Controls",
-                ).forEach { (idx, label) ->
-                    val active = pagerState.currentPage == idx
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .background(if (active) NullColors.PureWhite else Color.Transparent)
-                            .clickable {
-                                coroutineScope.launch { pagerState.animateScrollToPage(idx) }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (active) NullColors.PureBlack else NullColors.InkSecondary,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                            fontSize = 12.5.sp,
+                // Continuously gliding white pill indicator
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.5f)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            translationX = slideFraction * (trackWidthPx * 0.5f)
+                        }
+                        .clip(CircleShape)
+                        .background(NullColors.PureWhite)
+                )
+
+                Row(modifier = Modifier.fillMaxSize()) {
+                    listOf(0 to "Notifications", 1 to "Controls").forEach { (idx, label) ->
+                        val activeAmount = (1f - abs(slideFraction - idx)).coerceIn(0f, 1f)
+                        val textColor = Color(
+                            red = 0.66f * (1f - activeAmount),
+                            green = 0.66f * (1f - activeAmount),
+                            blue = 0.66f * (1f - activeAmount),
+                            alpha = 1f,
                         )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) {
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(
+                                            page = idx,
+                                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
+                                        )
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                color = textColor,
+                                fontWeight = if (activeAmount > 0.5f) FontWeight.SemiBold else FontWeight.Medium,
+                                fontSize = 12.5.sp,
+                            )
+                        }
                     }
                 }
             }
@@ -255,56 +327,67 @@ fun SystemShadeOverlay(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.weight(1f),
-                pageSpacing = 18.dp,
+                pageSpacing = 22.dp,
             ) { page ->
-                if (page == 0) {
-                    NotificationShadeContent(
-                        notifications = notifications,
-                        smallIcons = notificationSmallIcons,
-                        hasAccess = hasNotificationAccess,
-                        getCachedPackageIcon = getCachedPackageIcon,
-                        loadPackageIcon = loadPackageIcon,
-                        onOpenNotification = {
-                            onDismissShade()
-                            onOpenNotification(it)
+                val pageOffset = abs(pagerState.currentPage - page + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = 1f - (pageOffset * 0.45f)
+                            scaleX = 1f - (pageOffset * 0.03f)
+                            scaleY = 1f - (pageOffset * 0.03f)
                         },
-                        onDismissOne = onDismissNotification,
-                        onClearAll = onClearAllNotifications,
-                        onOpenPermissions = onOpenPermissions,
-                        onDismissShade = onDismissShade,
-                    )
-                } else {
-                    UpgradedControlCenterContent(
-                        state = controlState,
-                        mediaState = mediaState,
-                        albumArt = albumArt,
-                        weLifePackage = weLifePackage,
-                        getCachedPackageIcon = getCachedPackageIcon,
-                        loadPackageIcon = loadPackageIcon,
-                        onSetBrightness = onSetBrightness,
-                        onSetVolume = onSetVolume,
-                        onToggleFlashlight = onToggleFlashlight,
-                        onToggleDnd = onToggleDnd,
-                        onToggleSound = onToggleSound,
-                        onToggleFocus = onToggleFocus,
-                        onOpenWifi = onOpenWifi,
-                        onOpenBluetooth = onOpenBluetooth,
-                        onOpenBattery = onOpenBattery,
-                        onOpenCast = onOpenCast,
-                        onOpenLocation = onOpenLocation,
-                        onOpenNullSettings = {
-                            onDismissShade()
-                            onOpenNullSettings()
-                        },
-                        onOpenWeLife = {
-                            onDismissShade()
-                            onOpenWeLife()
-                        },
-                        onTogglePlayPause = onTogglePlayPause,
-                        onSkipPrev = onSkipPrev,
-                        onSkipNext = onSkipNext,
-                        onDismissShade = onDismissShade,
-                    )
+                ) {
+                    if (page == 0) {
+                        NotificationShadeContent(
+                            notifications = notifications,
+                            smallIcons = notificationSmallIcons,
+                            hasAccess = hasNotificationAccess,
+                            getCachedPackageIcon = getCachedPackageIcon,
+                            loadPackageIcon = loadPackageIcon,
+                            onOpenNotification = {
+                                onDismissShade()
+                                onOpenNotification(it)
+                            },
+                            onDismissOne = onDismissNotification,
+                            onClearAll = onClearAllNotifications,
+                            onOpenPermissions = onOpenPermissions,
+                            onDismissShade = onDismissShade,
+                        )
+                    } else {
+                        UpgradedControlCenterContent(
+                            state = controlState,
+                            mediaState = mediaState,
+                            albumArt = albumArt,
+                            weLifePackage = weLifePackage,
+                            getCachedPackageIcon = getCachedPackageIcon,
+                            loadPackageIcon = loadPackageIcon,
+                            onSetBrightness = onSetBrightness,
+                            onSetVolume = onSetVolume,
+                            onToggleFlashlight = onToggleFlashlight,
+                            onToggleDnd = onToggleDnd,
+                            onToggleSound = onToggleSound,
+                            onToggleFocus = onToggleFocus,
+                            onOpenWifi = onOpenWifi,
+                            onOpenBluetooth = onOpenBluetooth,
+                            onOpenBattery = onOpenBattery,
+                            onOpenCast = onOpenCast,
+                            onOpenLocation = onOpenLocation,
+                            onOpenNullSettings = {
+                                onDismissShade()
+                                onOpenNullSettings()
+                            },
+                            onOpenWeLife = {
+                                onDismissShade()
+                                onOpenWeLife()
+                            },
+                            onTogglePlayPause = onTogglePlayPause,
+                            onSkipPrev = onSkipPrev,
+                            onSkipNext = onSkipNext,
+                            onDismissShade = onDismissShade,
+                        )
+                    }
                 }
             }
         }
@@ -344,7 +427,6 @@ private fun NotificationShadeContent(
                 NullSecondaryPillButton(text = "Enable Access", onClick = onOpenPermissions)
             }
         } else if (notifications.isEmpty()) {
-            // Custom crisp white monochrome Cat + ...ZZZ illustration
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -413,8 +495,8 @@ private fun NotificationShadeContent(
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 8.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .border(1.dp, NullColors.BorderGlassStrong, CircleShape)
+                        .background(Color(0x99181818))
+                        .border(1.dp, GlassBorderBrush, CircleShape)
                         .clickable(onClick = onClearAll)
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -452,8 +534,8 @@ private fun NotificationCardItem(
                 alpha = (1f - (abs(swipeOffsetX) / 420f)).coerceIn(0.25f, 1f)
             }
             .clip(RoundedCornerShape(if (compact) 15.dp else 18.dp))
-            .background(if (compact) NullColors.Obsidian800 else NullColors.Obsidian850)
-            .border(1.dp, if (compact) NullColors.BorderSubtle else NullColors.BorderGlass, RoundedCornerShape(if (compact) 15.dp else 18.dp))
+            .background(if (compact) GlassCardCompactBg else GlassCardBg)
+            .border(1.dp, GlassBorderBrush, RoundedCornerShape(if (compact) 15.dp else 18.dp))
             .then(
                 if (item.isClearable) {
                     Modifier.pointerInput(item.key) {
@@ -567,6 +649,16 @@ private fun UpgradedControlCenterContent(
     onSkipNext: () -> Unit,
     onDismissShade: () -> Unit,
 ) {
+    val vinylRotation = if (mediaState.isPlaying) {
+        val infinite = rememberInfiniteTransition(label = "ccVinylSpin")
+        infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(tween(8_500, easing = LinearEasing), RepeatMode.Restart),
+            label = "ccVinylDeg",
+        ).value
+    } else 0f
+
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -644,8 +736,8 @@ private fun UpgradedControlCenterContent(
                         .fillMaxWidth()
                         .height(64.dp)
                         .clip(CircleShape)
-                        .background(if (state.focusModeEnabled) NullColors.PureWhite else NullColors.ControlMatte)
-                        .border(1.dp, NullColors.BorderGlass, CircleShape)
+                        .background(if (state.focusModeEnabled) NullColors.PureWhite else GlassCardBg)
+                        .border(1.dp, GlassBorderBrush, CircleShape)
                         .clickable(onClick = onToggleFocus)
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -690,8 +782,8 @@ private fun UpgradedControlCenterContent(
                     .weight(1f)
                     .height(158.dp)
                     .clip(RoundedCornerShape(28.dp))
-                    .background(NullColors.ControlMatte)
-                    .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(28.dp))
+                    .background(GlassCardBg)
+                    .border(1.dp, GlassBorderBrush, RoundedCornerShape(28.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -712,60 +804,68 @@ private fun UpgradedControlCenterContent(
             }
         }
 
-        // Row 3: Media Player Card WITH Real Album Cover Image
-        Column(
+        // Row 3: Rotating Vinyl Music Player Card (Spinning Vinyl on Left · Details & Controls on Right)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(26.dp))
-                .background(NullColors.ControlMatte)
-                .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(26.dp))
+                .background(GlassCardBg)
+                .border(1.dp, GlassBorderBrush, RoundedCornerShape(26.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
                 )
                 .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            // Rotating Grooved Vinyl with circular album cover label in the center
+            Box(
+                modifier = Modifier
+                    .size(88.dp)
+                    .graphicsLayer { rotationZ = vinylRotation },
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(50.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (albumArt != null) {
-                        Image(
-                            bitmap = albumArt,
-                            contentDescription = mediaState.title,
-                            contentScale = ContentScale.Crop,
-                            colorFilter = NullMonochromeColorFilter,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.MusicNote,
-                            contentDescription = null,
-                            tint = NullColors.InkSecondary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
+                Image(
+                    painter = painterResource(id = R.drawable.vinyl_record_disc),
+                    contentDescription = "Vinyl Record",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                if (albumArt != null) {
+                    Image(
+                        bitmap = albumArt,
+                        contentDescription = mediaState.title,
+                        contentScale = ContentScale.Crop,
+                        colorFilter = NullMonochromeColorFilter,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                    )
+                    // Crisp vinyl spindle dot
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF0A0A0A))
+                            .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape),
+                    )
                 }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
+            }
+
+            // Song Details + Progress Bar + Controls on Right Side
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = mediaState.title,
                         color = NullColors.PureWhite,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.5.sp,
+                        fontSize = 15.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -777,40 +877,50 @@ private fun UpgradedControlCenterContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.5.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.16f))
-            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(mediaState.progressFraction.coerceIn(0.04f, 1f))
-                        .fillMaxHeight()
-                        .background(NullColors.PureWhite)
-                )
-            }
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.16f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(mediaState.progressFraction.coerceIn(0.04f, 1f))
+                            .fillMaxHeight()
+                            .background(NullColors.PureWhite)
+                    )
+                }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(30.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = NullColors.PureWhite, modifier = Modifier.size(24.dp).clickable(onClick = onSkipPrev))
-                Icon(
-                    imageVector = if (mediaState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = "Play/Pause",
-                    tint = NullColors.PureWhite,
-                    modifier = Modifier.size(26.dp).clickable(onClick = onTogglePlayPause),
-                )
-                Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = NullColors.PureWhite, modifier = Modifier.size(24.dp).clickable(onClick = onSkipNext))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(26.dp, Alignment.Start),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipPrevious,
+                        contentDescription = "Previous",
+                        tint = NullColors.PureWhite,
+                        modifier = Modifier.size(23.dp).clickable(onClick = onSkipPrev),
+                    )
+                    Icon(
+                        imageVector = if (mediaState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = "Play/Pause",
+                        tint = NullColors.PureWhite,
+                        modifier = Modifier.size(26.dp).clickable(onClick = onTogglePlayPause),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "Next",
+                        tint = NullColors.PureWhite,
+                        modifier = Modifier.size(23.dp).clickable(onClick = onSkipNext),
+                    )
+                }
             }
         }
 
-        // Row 4: Quick Shortcut to WeLife Smart Remote App (below Music Player)
+        // Row 4: Quick Shortcut to WeLife Smart Remote App
         if (state.hasWeLifeApp) {
             var weLifeIcon by remember(weLifePackage) { mutableStateOf(getCachedPackageIcon(weLifePackage)) }
             if (weLifeIcon == null) {
@@ -820,8 +930,8 @@ private fun UpgradedControlCenterContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(NullColors.ControlMatte)
-                    .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(22.dp))
+                    .background(GlassCardBg)
+                    .border(1.dp, GlassBorderBrush, RoundedCornerShape(22.dp))
                     .clickable(onClick = onOpenWeLife)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -881,8 +991,8 @@ private fun StandaloneVerticalLiquidSlider(
         modifier = modifier
             .height(176.dp)
             .clip(RoundedCornerShape(NullRadii.controlSlider))
-            .background(NullColors.ControlTrack)
-            .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(NullRadii.controlSlider))
+            .background(Color(0x88141414))
+            .border(1.dp, GlassBorderBrush, RoundedCornerShape(NullRadii.controlSlider))
             .onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
@@ -928,8 +1038,8 @@ private fun MatteCircleToggle(
         modifier = modifier
             .height(82.dp)
             .clip(CircleShape)
-            .background(if (active) NullColors.PureWhite else NullColors.ControlMatte)
-            .border(1.dp, NullColors.BorderGlass, CircleShape)
+            .background(if (active) NullColors.PureWhite else GlassCardBg)
+            .border(1.dp, GlassBorderBrush, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

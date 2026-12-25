@@ -60,10 +60,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -110,69 +114,79 @@ import kotlin.math.abs
 
 enum class ActiveSheet { NONE, EDIT_QUOTE, CLOCK_STYLES, BROWSER_PICKER, PERMISSIONS, EDIT_GITHUB }
 
+data class NullHomeUiState(
+    val preferences: NullPreferences,
+    val allApps: List<AppEntry>,
+    val favorites: List<AppEntry>,
+    val alphabetIndex: AlphabetIndex,
+    val weather: WeatherSnapshot,
+    val mediaState: MediaState,
+    val albumArt: ImageBitmap?,
+    val blurredWallpaper: ImageBitmap?,
+    val githubContributions: GitHubContributions,
+    val notifications: List<InlineNotification>,
+    val notificationSmallIcons: Map<String, ImageBitmap>,
+    val controlState: ControlCenterState,
+    val permissionState: PermissionState,
+    val browsers: List<BrowserApp>,
+    val weLifePackage: String,
+    val unlockRippleNonce: Int,
+    val homeResetNonce: Int,
+    val externalSheetRequest: ActiveSheet,
+)
+
+data class NullHomeActions(
+    val onClearExternalSheetRequest: () -> Unit,
+    val onOverlayBlurChanged: (Boolean) -> Unit,
+    val getCachedIcon: (ComponentKey) -> ImageBitmap?,
+    val loadIcon: suspend (ComponentKey) -> ImageBitmap?,
+    val getCachedPackageIcon: (String) -> ImageBitmap?,
+    val loadPackageIcon: suspend (String) -> ImageBitmap?,
+    val fetchWebPreview: suspend (String) -> WebSearchPreview,
+    val getShortcuts: (ComponentKey) -> List<AppShortcutItem>,
+    val onOpenClockApp: () -> Unit,
+    val onOpenGitHubApp: () -> Unit,
+    val onSaveGitHubUsername: (String) -> Unit,
+    val onOpenWeLife: () -> Unit,
+    val onLaunchApp: (ComponentKey) -> Unit,
+    val onLaunchShortcut: (AppShortcutItem) -> Unit,
+    val onUnpinFavorite: (ComponentKey) -> Unit,
+    val onMoveFavorite: (ComponentKey, Int) -> Unit,
+    val onOpenAppInfo: (ComponentKey) -> Unit,
+    val onUninstallApp: (ComponentKey) -> Unit,
+    val onSaveQuote: (String) -> Unit,
+    val onResetQuote: () -> Unit,
+    val onSelectClockStyle: (ClockStyle) -> Unit,
+    val onWebSearch: (query: String, browserPkg: String?, saveAlways: Boolean) -> Unit,
+    val onOpenNullSettings: () -> Unit,
+    val onOpenNotification: (String) -> Unit,
+    val onDismissNotification: (String) -> Unit,
+    val onClearAllNotifications: () -> Unit,
+    val onSetBrightness: (Float) -> Unit,
+    val onSetVolume: (Float) -> Unit,
+    val onToggleFlashlight: () -> Unit,
+    val onToggleDnd: () -> Unit,
+    val onToggleSound: () -> Unit,
+    val onToggleFocus: () -> Unit,
+    val onOpenWifi: () -> Unit,
+    val onOpenBluetooth: () -> Unit,
+    val onOpenBattery: () -> Unit,
+    val onOpenCast: () -> Unit,
+    val onOpenLocation: () -> Unit,
+    val onTogglePlayPause: () -> Unit,
+    val onSkipPrev: () -> Unit,
+    val onSkipNext: () -> Unit,
+    val onGrantNotificationAccess: () -> Unit,
+    val onGrantLocation: () -> Unit,
+    val onGrantWriteSettings: () -> Unit,
+    val onGrantWallpaperBlur: () -> Unit,
+)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NullHomeScreen(
-    preferences: NullPreferences,
-    allApps: List<AppEntry>,
-    favorites: List<AppEntry>,
-    alphabetIndex: AlphabetIndex,
-    weather: WeatherSnapshot,
-    mediaState: MediaState,
-    albumArt: ImageBitmap?,
-    githubContributions: GitHubContributions,
-    notifications: List<InlineNotification>,
-    notificationSmallIcons: Map<String, ImageBitmap>,
-    controlState: ControlCenterState,
-    permissionState: PermissionState,
-    browsers: List<BrowserApp>,
-    weLifePackage: String,
-    unlockRippleNonce: Int,
-    homeResetNonce: Int,
-    externalSheetRequest: ActiveSheet,
-    onClearExternalSheetRequest: () -> Unit,
-    onOverlayBlurChanged: (Boolean) -> Unit,
-    getCachedIcon: (ComponentKey) -> ImageBitmap?,
-    loadIcon: suspend (ComponentKey) -> ImageBitmap?,
-    getCachedPackageIcon: (String) -> ImageBitmap?,
-    loadPackageIcon: suspend (String) -> ImageBitmap?,
-    fetchWebPreview: suspend (String) -> WebSearchPreview,
-    getShortcuts: (ComponentKey) -> List<AppShortcutItem>,
-    onOpenClockApp: () -> Unit,
-    onOpenGitHubApp: () -> Unit,
-    onSaveGitHubUsername: (String) -> Unit,
-    onOpenWeLife: () -> Unit,
-    onLaunchApp: (ComponentKey) -> Unit,
-    onLaunchShortcut: (AppShortcutItem) -> Unit,
-    onUnpinFavorite: (ComponentKey) -> Unit,
-    onMoveFavorite: (ComponentKey, Int) -> Unit,
-    onOpenAppInfo: (ComponentKey) -> Unit,
-    onUninstallApp: (ComponentKey) -> Unit,
-    onSaveQuote: (String) -> Unit,
-    onResetQuote: () -> Unit,
-    onSelectClockStyle: (ClockStyle) -> Unit,
-    onWebSearch: (query: String, browserPkg: String?, saveAlways: Boolean) -> Unit,
-    onOpenNullSettings: () -> Unit,
-    onOpenNotification: (String) -> Unit,
-    onDismissNotification: (String) -> Unit,
-    onClearAllNotifications: () -> Unit,
-    onSetBrightness: (Float) -> Unit,
-    onSetVolume: (Float) -> Unit,
-    onToggleFlashlight: () -> Unit,
-    onToggleDnd: () -> Unit,
-    onToggleSound: () -> Unit,
-    onToggleFocus: () -> Unit,
-    onOpenWifi: () -> Unit,
-    onOpenBluetooth: () -> Unit,
-    onOpenBattery: () -> Unit,
-    onOpenCast: () -> Unit,
-    onOpenLocation: () -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onSkipPrev: () -> Unit,
-    onSkipNext: () -> Unit,
-    onGrantNotificationAccess: () -> Unit,
-    onGrantLocation: () -> Unit,
-    onGrantWriteSettings: () -> Unit,
+    state: NullHomeUiState,
+    actions: NullHomeActions,
 ) {
     val view = LocalView.current
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
@@ -183,19 +197,19 @@ fun NullHomeScreen(
     var activeShade by remember { mutableStateOf<ShadeMode?>(null) }
     var heldAppKey by remember { mutableStateOf<ComponentKey?>(null) }
 
-    val defaultBrowser = remember(browsers, preferences.defaultBrowserPackage) {
-        browsers.firstOrNull { it.packageName == preferences.defaultBrowserPackage }
+    val defaultBrowser = remember(state.browsers, state.preferences.defaultBrowserPackage) {
+        state.browsers.firstOrNull { it.packageName == state.preferences.defaultBrowserPackage }
     }
 
-    LaunchedEffect(externalSheetRequest) {
-        if (externalSheetRequest != ActiveSheet.NONE) {
-            activeSheet = externalSheetRequest
-            onClearExternalSheetRequest()
+    LaunchedEffect(state.externalSheetRequest) {
+        if (state.externalSheetRequest != ActiveSheet.NONE) {
+            activeSheet = state.externalSheetRequest
+            actions.onClearExternalSheetRequest()
         }
     }
 
-    LaunchedEffect(homeResetNonce) {
-        if (homeResetNonce > 0) {
+    LaunchedEffect(state.homeResetNonce) {
+        if (state.homeResetNonce > 0) {
             showWaveScrubber = false
             edgeScrubRootY = null
             showSearchOverlay = false
@@ -208,23 +222,29 @@ fun NullHomeScreen(
     val isOverlayOpen = showWaveScrubber || showSearchOverlay || activeShade != null || activeSheet != ActiveSheet.NONE
     val shouldBlurWallpaper = isOverlayOpen || heldAppKey != null
     LaunchedEffect(shouldBlurWallpaper) {
-        onOverlayBlurChanged(shouldBlurWallpaper)
+        actions.onOverlayBlurChanged(shouldBlurWallpaper)
     }
 
-    // Pure GPU-composited snappy springs (ZERO per-frame Compose Modifier.blur shader reallocations!)
+    // GPU-composited snappy springs (Home stays softly visible & optically bent behind translucent overlays!)
     val homeScale by animateFloatAsState(
-        targetValue = if (isOverlayOpen) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f),
+        targetValue = if (isOverlayOpen) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
         label = "homeScale",
     )
     val homeAlpha by animateFloatAsState(
         targetValue = when {
-            showWaveScrubber || showSearchOverlay || activeShade != null -> 0f
-            activeSheet != ActiveSheet.NONE -> 0.28f
+            showWaveScrubber || showSearchOverlay -> 0.22f
+            activeShade != null -> 0.28f
+            activeSheet != ActiveSheet.NONE -> 0.36f
             else -> 1f
         },
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
         label = "homeAlpha",
+    )
+    val blurBackdropAlpha by animateFloatAsState(
+        targetValue = if (shouldBlurWallpaper) 1f else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
+        label = "blurBackdropAlpha",
     )
 
     var lastDownX by remember { mutableStateOf(0f) }
@@ -243,10 +263,6 @@ fun NullHomeScreen(
                         } else {
                             ShadeMode.CONTROL_CENTER
                         }
-                    } else if (overscrollY < -82f) {
-                        overscrollY = 0f
-                        heldAppKey = null
-                        showSearchOverlay = true
                     }
                 }
                 return Offset.Zero
@@ -259,15 +275,17 @@ fun NullHomeScreen(
         }
     }
 
+    val isOverlayOpenState = rememberUpdatedState(isOverlayOpen)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(NullColors.HomeWallpaperScrim)
             .onGloballyPositioned { rootWidthPx = it.size.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(isOverlayOpen) {
-                if (isOverlayOpen) return@pointerInput
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (isOverlayOpenState.value) return@awaitEachGesture
                     lastDownX = down.position.x
                     val startX = down.position.x
                     val startY = down.position.y
@@ -277,29 +295,53 @@ fun NullHomeScreen(
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull() ?: break
-                        if (!change.pressed) break
+                        if (!change.pressed) {
+                            if (triggered) change.consume()
+                            break
+                        }
+                        if (triggered) {
+                            change.consume()
+                            continue
+                        }
+                        if (isOverlayOpenState.value) break
                         val dx = change.position.x - startX
                         val dy = change.position.y - startY
 
-                        if (!triggered && !isNearRightEdge && abs(dy) > 78f && abs(dy) > abs(dx) * 1.3f) {
+                        // Downward swipe opens Notifications (left) or Control Center (right).
+                        // Upward swipe intentionally does NOT open Search/All Apps (only pressing Search bar opens it).
+                        if (!isNearRightEdge && dy > 68f && dy > abs(dx) * 1.25f) {
                             triggered = true
+                            change.consume()
                             heldAppKey = null
-                            if (dy > 0f) {
-                                activeShade = if (startX < size.width * 0.5f) {
-                                    ShadeMode.NOTIFICATIONS
-                                } else {
-                                    ShadeMode.CONTROL_CENTER
-                                }
+                            activeShade = if (startX < size.width * 0.5f) {
+                                ShadeMode.NOTIFICATIONS
                             } else {
-                                showSearchOverlay = true
+                                ShadeMode.CONTROL_CENTER
                             }
-                            break
                         }
                     }
                 }
             },
     ) {
-        // HOME LAYER — GPU-only alpha & scale, swallows ALL touches when any overlay is active!
+        // Optional Hyprland-style Live Blurred & Optically Bent Wallpaper Layer (fixed radius = 0 shader reallocation!)
+        val liveWall = state.blurredWallpaper
+        if (liveWall != null && blurBackdropAlpha > 0.01f) {
+            Image(
+                bitmap = liveWall,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = blurBackdropAlpha
+                        scaleX = 1.07f
+                        scaleY = 1.07f
+                    }
+                    .blur(30.dp, BlurredEdgeTreatment.Unbounded),
+            )
+        }
+
+        // HOME LAYER — Fixed non-animated blur when overlay is open (zero lag!) + optical bend scale + touch lock!
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -310,13 +352,15 @@ fun NullHomeScreen(
                 }
                 .then(
                     if (isOverlayOpen) {
-                        Modifier.pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                        Modifier
+                            .blur(22.dp, BlurredEdgeTreatment.Unbounded)
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                    }
                                 }
                             }
-                        }
                     } else Modifier
                 )
                 .nestedScroll(homeNestedScroll)
@@ -326,43 +370,51 @@ fun NullHomeScreen(
                     onClick = { heldAppKey = null },
                     onLongClick = {
                         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        onOpenNullSettings()
+                        actions.onOpenNullSettings()
                     },
                 ),
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp),
+                    .navigationBarsPadding(),
             ) {
-                if (preferences.immersiveTopSwipeOverride) {
+                // Flush right inside the top 36dp cutout status band (zero awkward top margin!)
+                if (state.preferences.immersiveTopSwipeOverride) {
                     NullMinimalTopStrip(
-                        use24HourClock = preferences.use24HourClock,
-                        notifications = notifications,
-                        smallIcons = notificationSmallIcons,
-                        controlState = controlState,
+                        use24HourClock = state.preferences.use24HourClock,
+                        notifications = state.notifications,
+                        smallIcons = state.notificationSmallIcons,
+                        controlState = state.controlState,
                         onOpenNotifications = { activeShade = ShadeMode.NOTIFICATIONS },
                         onOpenControlCenter = { activeShade = ShadeMode.CONTROL_CENTER },
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
                 } else {
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(
+                        modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
+                    )
                 }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
+                ) {
+                    Spacer(modifier = Modifier.height(14.dp))
 
                 // Zone 1: 3-Page Swipeable Top Widget Pager (Clock · Vinyl & Lyrics · GitHub Contributions)
                 TopWidgetPager(
-                    clockStyle = preferences.clockStyle,
-                    use24HourClock = preferences.use24HourClock,
-                    weather = weather,
-                    mediaState = mediaState,
-                    albumArt = albumArt,
-                    githubContributions = githubContributions,
-                    onTapClock = onOpenClockApp,
+                    clockStyle = state.preferences.clockStyle,
+                    use24HourClock = state.preferences.use24HourClock,
+                    weather = state.weather,
+                    mediaState = state.mediaState,
+                    albumArt = state.albumArt,
+                    githubContributions = state.githubContributions,
+                    onTapClock = actions.onOpenClockApp,
                     onLongPressClock = { activeSheet = ActiveSheet.CLOCK_STYLES },
-                    onToggleMediaPlay = onTogglePlayPause,
-                    onTapGitHub = onOpenGitHubApp,
+                    onToggleMediaPlay = actions.onTogglePlayPause,
+                    onTapGitHub = actions.onOpenGitHubApp,
                     onLongPressGitHub = { activeSheet = ActiveSheet.EDIT_GITHUB },
                 )
 
@@ -370,7 +422,7 @@ fun NullHomeScreen(
 
                 // Zone 2: Uncontained Auto-Quoted Times New Roman Quote
                 Text(
-                    text = "“${preferences.homeQuote}”",
+                    text = "“${state.preferences.homeQuote}”",
                     color = NullColors.InkSecondary.copy(alpha = 0.90f),
                     fontFamily = NullFonts.Serif,
                     fontSize = 18.sp,
@@ -393,13 +445,13 @@ fun NullHomeScreen(
                         .padding(end = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(NullSpacing.homeFavoriteGap),
                 ) {
-                    items(favorites, key = { it.key.stableId }) { app ->
+                    items(state.favorites, key = { it.key.stableId }) { app ->
                         val isHeld = heldAppKey?.stableId == app.key.stableId
-                        var bmp by remember(app.key.stableId) { mutableStateOf(getCachedIcon(app.key)) }
+                        var bmp by remember(app.key.stableId) { mutableStateOf(actions.getCachedIcon(app.key)) }
                         if (bmp == null) {
-                            LaunchedEffect(app.key.stableId) { bmp = loadIcon(app.key) }
+                            LaunchedEffect(app.key.stableId) { bmp = actions.loadIcon(app.key) }
                         }
-                        val badgeCount = notifications.count { it.packageName == app.key.packageName && !it.isOngoing }
+                        val badgeCount = state.notifications.count { it.packageName == app.key.packageName && !it.isOngoing }
 
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
@@ -413,7 +465,7 @@ fun NullHomeScreen(
                                                 heldAppKey = null
                                             } else {
                                                 heldAppKey = null
-                                                onLaunchApp(app.key)
+                                                actions.onLaunchApp(app.key)
                                             }
                                         },
                                         onLongClick = {
@@ -457,7 +509,7 @@ fun NullHomeScreen(
                                             modifier = Modifier
                                                 .size(24.dp)
                                                 .clip(CircleShape)
-                                                .clickable { onMoveFavorite(app.key, -1) }
+                                                .clickable { actions.onMoveFavorite(app.key, -1) }
                                                 .padding(2.dp),
                                         )
                                         Icon(
@@ -467,7 +519,7 @@ fun NullHomeScreen(
                                             modifier = Modifier
                                                 .size(24.dp)
                                                 .clip(CircleShape)
-                                                .clickable { onMoveFavorite(app.key, +1) }
+                                                .clickable { actions.onMoveFavorite(app.key, +1) }
                                                 .padding(2.dp),
                                         )
                                     }
@@ -502,22 +554,22 @@ fun NullHomeScreen(
                                 ) + fadeOut(spring(stiffness = 700f)),
                             ) {
                                 HoldAppDropdownPanel(
-                                    shortcuts = remember(app.key.stableId) { getShortcuts(app.key) },
+                                    shortcuts = remember(app.key.stableId) { actions.getShortcuts(app.key) },
                                     onLaunchShortcut = {
                                         heldAppKey = null
-                                        onLaunchShortcut(it)
+                                        actions.onLaunchShortcut(it)
                                     },
                                     onUnpin = {
                                         heldAppKey = null
-                                        onUnpinFavorite(app.key)
+                                        actions.onUnpinFavorite(app.key)
                                     },
                                     onAppInfo = {
                                         heldAppKey = null
-                                        onOpenAppInfo(app.key)
+                                        actions.onOpenAppInfo(app.key)
                                     },
                                     onUninstall = {
                                         heldAppKey = null
-                                        onUninstallApp(app.key)
+                                        actions.onUninstallApp(app.key)
                                     },
                                 )
                             }
@@ -554,8 +606,9 @@ fun NullHomeScreen(
                     }
                     OfficialNullSigil(
                         size = 18.dp,
-                        modifier = Modifier.clickable(onClick = onOpenNullSettings),
+                        modifier = Modifier.clickable(onClick = actions.onOpenNullSettings),
                     )
+                }
                 }
             }
         }
@@ -616,159 +669,213 @@ fun NullHomeScreen(
             }
         }
 
-        // Overlays with snappy 120Hz critically damped springs
-        AnimatedVisibility(
-            visible = showWaveScrubber,
-            enter = fadeIn(spring(stiffness = 700f)),
-            exit = fadeOut(spring(stiffness = 700f)),
-        ) {
-            WaveAlphabetScrubberOverlay(
-                alphabetIndex = alphabetIndex,
-                externalRootTouchY = edgeScrubRootY,
-                getCachedIcon = getCachedIcon,
-                loadIcon = loadIcon,
-                onLaunchApp = {
-                    showWaveScrubber = false
-                    edgeScrubRootY = null
-                    onLaunchApp(it)
-                },
-                onOpenSearch = {
-                    showWaveScrubber = false
-                    edgeScrubRootY = null
-                    showSearchOverlay = true
-                },
-                onDismiss = {
-                    showWaveScrubber = false
-                    edgeScrubRootY = null
-                },
+        NullHomeOverlaysHost(
+            state = state,
+            actions = actions,
+            defaultBrowser = defaultBrowser,
+            showWaveScrubber = showWaveScrubber,
+            edgeScrubRootY = edgeScrubRootY,
+            showSearchOverlay = showSearchOverlay,
+            activeShade = activeShade,
+            onCloseScrubber = {
+                showWaveScrubber = false
+                edgeScrubRootY = null
+            },
+            onOpenSearchFromScrubber = {
+                showWaveScrubber = false
+                edgeScrubRootY = null
+                showSearchOverlay = true
+            },
+            onCloseSearch = { showSearchOverlay = false },
+            onRequestBrowserPicker = { q ->
+                showSearchOverlay = false
+                pendingWebQuery = q
+                activeSheet = ActiveSheet.BROWSER_PICKER
+            },
+            onShadeChanged = { activeShade = it },
+            onOpenPermissions = { activeSheet = ActiveSheet.PERMISSIONS },
+        )
+    }
+
+    NullHomeSheetsHost(
+        state = state,
+        actions = actions,
+        activeSheet = activeSheet,
+        pendingWebQuery = pendingWebQuery,
+        onClearPendingWebQuery = { pendingWebQuery = null },
+        onDismissSheet = { activeSheet = ActiveSheet.NONE },
+    )
+}
+
+@Composable
+private fun NullHomeOverlaysHost(
+    state: NullHomeUiState,
+    actions: NullHomeActions,
+    defaultBrowser: BrowserApp?,
+    showWaveScrubber: Boolean,
+    edgeScrubRootY: Float?,
+    showSearchOverlay: Boolean,
+    activeShade: ShadeMode?,
+    onCloseScrubber: () -> Unit,
+    onOpenSearchFromScrubber: () -> Unit,
+    onCloseSearch: () -> Unit,
+    onRequestBrowserPicker: (String) -> Unit,
+    onShadeChanged: (ShadeMode?) -> Unit,
+    onOpenPermissions: () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = showWaveScrubber,
+        enter = fadeIn(spring(stiffness = 700f)),
+        exit = fadeOut(spring(stiffness = 700f)),
+    ) {
+        WaveAlphabetScrubberOverlay(
+            alphabetIndex = state.alphabetIndex,
+            externalRootTouchY = edgeScrubRootY,
+            getCachedIcon = actions.getCachedIcon,
+            loadIcon = actions.loadIcon,
+            onLaunchApp = {
+                onCloseScrubber()
+                actions.onLaunchApp(it)
+            },
+            onOpenSearch = onOpenSearchFromScrubber,
+            onDismiss = onCloseScrubber,
+        )
+    }
+
+    AnimatedVisibility(
+        visible = showSearchOverlay,
+        enter = slideInVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f)) { it / 10 } + fadeIn(spring(stiffness = 700f)),
+        exit = slideOutVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 720f)) { it / 10 } + fadeOut(spring(stiffness = 700f)),
+    ) {
+        HybridSearchOverlay(
+            allApps = state.allApps,
+            defaultBrowser = defaultBrowser,
+            getCachedIcon = actions.getCachedIcon,
+            loadIcon = actions.loadIcon,
+            getCachedPackageIcon = actions.getCachedPackageIcon,
+            loadPackageIcon = actions.loadPackageIcon,
+            fetchWebPreview = actions.fetchWebPreview,
+            onLaunchApp = actions.onLaunchApp,
+            onWebSearch = { q ->
+                if (state.preferences.defaultBrowserPackage.isNullOrBlank()) {
+                    onRequestBrowserPicker(q)
+                } else {
+                    onCloseSearch()
+                    actions.onWebSearch(q, state.preferences.defaultBrowserPackage, false)
+                }
+            },
+            onOpenNullSettings = actions.onOpenNullSettings,
+            onDismiss = onCloseSearch,
+        )
+    }
+
+    AnimatedVisibility(
+        visible = activeShade != null,
+        enter = slideInVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 650f)) { -it / 8 } + fadeIn(spring(stiffness = 700f)),
+        exit = slideOutVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 720f)) { -it / 8 } + fadeOut(spring(stiffness = 700f)),
+    ) {
+        activeShade?.let { shadeMode ->
+            SystemShadeOverlay(
+                mode = shadeMode,
+                notifications = state.notifications,
+                notificationSmallIcons = state.notificationSmallIcons,
+                hasNotificationAccess = state.permissionState.hasNotificationAccess,
+                controlState = state.controlState,
+                mediaState = state.mediaState,
+                albumArt = state.albumArt,
+                weLifePackage = state.weLifePackage,
+                getCachedPackageIcon = actions.getCachedPackageIcon,
+                loadPackageIcon = actions.loadPackageIcon,
+                onSwitchMode = onShadeChanged,
+                onOpenNotification = actions.onOpenNotification,
+                onDismissNotification = actions.onDismissNotification,
+                onClearAllNotifications = actions.onClearAllNotifications,
+                onOpenPermissions = onOpenPermissions,
+                onSetBrightness = actions.onSetBrightness,
+                onSetVolume = actions.onSetVolume,
+                onToggleFlashlight = actions.onToggleFlashlight,
+                onToggleDnd = actions.onToggleDnd,
+                onToggleSound = actions.onToggleSound,
+                onToggleFocus = actions.onToggleFocus,
+                onOpenWifi = actions.onOpenWifi,
+                onOpenBluetooth = actions.onOpenBluetooth,
+                onOpenBattery = actions.onOpenBattery,
+                onOpenCast = actions.onOpenCast,
+                onOpenLocation = actions.onOpenLocation,
+                onOpenNullSettings = actions.onOpenNullSettings,
+                onOpenWeLife = actions.onOpenWeLife,
+                onTogglePlayPause = actions.onTogglePlayPause,
+                onSkipPrev = actions.onSkipPrev,
+                onSkipNext = actions.onSkipNext,
+                onDismissShade = { onShadeChanged(null) },
             )
-        }
-
-        AnimatedVisibility(
-            visible = showSearchOverlay,
-            enter = slideInVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f)) { it / 10 } + fadeIn(spring(stiffness = 700f)),
-            exit = slideOutVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 720f)) { it / 10 } + fadeOut(spring(stiffness = 700f)),
-        ) {
-            HybridSearchOverlay(
-                allApps = allApps,
-                defaultBrowser = defaultBrowser,
-                getCachedIcon = getCachedIcon,
-                loadIcon = loadIcon,
-                getCachedPackageIcon = getCachedPackageIcon,
-                loadPackageIcon = loadPackageIcon,
-                fetchWebPreview = fetchWebPreview,
-                onLaunchApp = onLaunchApp,
-                onWebSearch = { q ->
-                    showSearchOverlay = false
-                    if (preferences.defaultBrowserPackage.isNullOrBlank()) {
-                        pendingWebQuery = q
-                        activeSheet = ActiveSheet.BROWSER_PICKER
-                    } else {
-                        onWebSearch(q, preferences.defaultBrowserPackage, false)
-                    }
-                },
-                onOpenNullSettings = onOpenNullSettings,
-                onDismiss = { showSearchOverlay = false },
-            )
-        }
-
-        AnimatedVisibility(
-            visible = activeShade != null,
-            enter = slideInVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 650f)) { -it / 8 } + fadeIn(spring(stiffness = 700f)),
-            exit = slideOutVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 720f)) { -it / 8 } + fadeOut(spring(stiffness = 700f)),
-        ) {
-            activeShade?.let { shadeMode ->
-                SystemShadeOverlay(
-                    mode = shadeMode,
-                    notifications = notifications,
-                    notificationSmallIcons = notificationSmallIcons,
-                    hasNotificationAccess = permissionState.hasNotificationAccess,
-                    controlState = controlState,
-                    mediaState = mediaState,
-                    albumArt = albumArt,
-                    weLifePackage = weLifePackage,
-                    getCachedPackageIcon = getCachedPackageIcon,
-                    loadPackageIcon = loadPackageIcon,
-                    onSwitchMode = { activeShade = it },
-                    onOpenNotification = onOpenNotification,
-                    onDismissNotification = onDismissNotification,
-                    onClearAllNotifications = onClearAllNotifications,
-                    onOpenPermissions = { activeSheet = ActiveSheet.PERMISSIONS },
-                    onSetBrightness = onSetBrightness,
-                    onSetVolume = onSetVolume,
-                    onToggleFlashlight = onToggleFlashlight,
-                    onToggleDnd = onToggleDnd,
-                    onToggleSound = onToggleSound,
-                    onToggleFocus = onToggleFocus,
-                    onOpenWifi = onOpenWifi,
-                    onOpenBluetooth = onOpenBluetooth,
-                    onOpenBattery = onOpenBattery,
-                    onOpenCast = onOpenCast,
-                    onOpenLocation = onOpenLocation,
-                    onOpenNullSettings = onOpenNullSettings,
-                    onOpenWeLife = onOpenWeLife,
-                    onTogglePlayPause = onTogglePlayPause,
-                    onSkipPrev = onSkipPrev,
-                    onSkipNext = onSkipNext,
-                    onDismissShade = { activeShade = null },
-                )
-            }
-        }
-
-        if (preferences.unlockRippleEnabled) {
-            UnlockRippleOverlay(triggerNonce = unlockRippleNonce)
         }
     }
 
+    if (state.preferences.unlockRippleEnabled) {
+        UnlockRippleOverlay(triggerNonce = state.unlockRippleNonce)
+    }
+}
+
+@Composable
+private fun NullHomeSheetsHost(
+    state: NullHomeUiState,
+    actions: NullHomeActions,
+    activeSheet: ActiveSheet,
+    pendingWebQuery: String?,
+    onClearPendingWebQuery: () -> Unit,
+    onDismissSheet: () -> Unit,
+) {
     when (activeSheet) {
         ActiveSheet.EDIT_QUOTE -> EditQuoteBottomSheet(
-            currentQuote = preferences.homeQuote,
-            onSave = onSaveQuote,
-            onResetDefault = onResetQuote,
-            onDismiss = { activeSheet = ActiveSheet.NONE },
+            currentQuote = state.preferences.homeQuote,
+            onSave = actions.onSaveQuote,
+            onResetDefault = actions.onResetQuote,
+            onDismiss = onDismissSheet,
         )
 
         ActiveSheet.EDIT_GITHUB -> EditGitHubUserBottomSheet(
-            currentUsername = preferences.githubUsername,
-            onSave = onSaveGitHubUsername,
-            onDismiss = { activeSheet = ActiveSheet.NONE },
+            currentUsername = state.preferences.githubUsername,
+            onSave = actions.onSaveGitHubUsername,
+            onDismiss = onDismissSheet,
         )
 
         ActiveSheet.CLOCK_STYLES -> ClockStylePickerBottomSheet(
-            activeStyle = preferences.clockStyle,
-            use24HourClock = preferences.use24HourClock,
-            weather = weather,
-            onSelectStyle = onSelectClockStyle,
-            onDismiss = { activeSheet = ActiveSheet.NONE },
+            activeStyle = state.preferences.clockStyle,
+            use24HourClock = state.preferences.use24HourClock,
+            weather = state.weather,
+            onSelectStyle = actions.onSelectClockStyle,
+            onDismiss = onDismissSheet,
         )
 
         ActiveSheet.BROWSER_PICKER -> BrowserPickerBottomSheet(
             pendingQuery = pendingWebQuery,
-            browsers = browsers,
-            currentDefaultPkg = preferences.defaultBrowserPackage,
-            getCachedPackageIcon = getCachedPackageIcon,
-            loadPackageIcon = loadPackageIcon,
+            browsers = state.browsers,
+            currentDefaultPkg = state.preferences.defaultBrowserPackage,
+            getCachedPackageIcon = actions.getCachedPackageIcon,
+            loadPackageIcon = actions.loadPackageIcon,
             onChoose = { pkg, always ->
                 val q = pendingWebQuery
-                pendingWebQuery = null
+                onClearPendingWebQuery()
                 if (q != null) {
-                    onWebSearch(q, pkg, always)
+                    actions.onWebSearch(q, pkg, always)
                 } else {
-                    onWebSearch("", pkg, true)
+                    actions.onWebSearch("", pkg, true)
                 }
             },
             onDismiss = {
-                pendingWebQuery = null
-                activeSheet = ActiveSheet.NONE
+                onClearPendingWebQuery()
+                onDismissSheet()
             },
         )
 
         ActiveSheet.PERMISSIONS -> QuietPermissionsBottomSheet(
-            permissionState = permissionState,
-            onGrantNotificationAccess = onGrantNotificationAccess,
-            onGrantLocation = onGrantLocation,
-            onGrantWriteSettings = onGrantWriteSettings,
-            onDismiss = { activeSheet = ActiveSheet.NONE },
+            permissionState = state.permissionState,
+            onGrantNotificationAccess = actions.onGrantNotificationAccess,
+            onGrantLocation = actions.onGrantLocation,
+            onGrantWriteSettings = actions.onGrantWriteSettings,
+            onGrantWallpaperBlur = actions.onGrantWallpaperBlur,
+            onDismiss = onDismissSheet,
         )
 
         ActiveSheet.NONE -> Unit
@@ -802,13 +909,14 @@ private fun NullMinimalTopStrip(
         notifications
             .distinctBy { it.packageName }
             .mapNotNull { smallIcons[it.key] }
-            .take(4)
+            .take(3)
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 2.dp),
+            .height(36.dp)
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -843,7 +951,7 @@ private fun NullMinimalTopStrip(
                             modifier = Modifier.size(13.dp),
                         )
                     }
-                    if (notifications.distinctBy { it.packageName }.size > 4) {
+                    if (notifications.distinctBy { it.packageName }.size > 3) {
                         Box(
                             modifier = Modifier
                                 .size(4.dp)

@@ -261,6 +261,16 @@ class SystemControlBridge @Inject constructor(
         runCatching { context.startActivity(intent) }
     }
 
+    fun openWallpaperBlurPermission() {
+        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+            data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }.onFailure {
+            launchSettingsIntent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+        }
+    }
+
     fun createDefaultHomeIntent(): Intent {
         return if (roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
             roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
@@ -276,11 +286,13 @@ class SystemControlBridge @Inject constructor(
             context, Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
         val hasWrite = Settings.System.canWrite(context)
+        val hasWallBlur = android.os.Environment.isExternalStorageManager()
         return PermissionState(
             isDefaultHome = isHome,
             hasNotificationAccess = hasNotif,
             hasLocationPermission = hasLoc,
             hasWriteSettings = hasWrite,
+            hasWallpaperBlurAccess = hasWallBlur,
         )
     }
 

@@ -197,8 +197,8 @@ fun TopWidgetPager(
 }
 
 /**
- * Monochrome GitHub Contributions Heatmap Widget (Page 3 of Top Widget Pager).
- * Displays 18 weeks x 7 days of real public GitHub commits in 5 pure grayscale intensity levels.
+ * Dense Edge-to-Edge Monochrome GitHub Contributions Heatmap Widget (Page 3 of Top Widget Pager).
+ * Big crisp squares with hairline gaps and zero header/label clutter.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -208,124 +208,53 @@ fun GitHubContributionsWidget(
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val cols = 18
-    val rows = 7
-    val totalCells = cols * rows
-    val paddedLevels = remember(data.recentLevels) {
-        if (data.recentLevels.size >= totalCells) {
-            data.recentLevels.takeLast(totalCells)
-        } else {
-            List(totalCells - data.recentLevels.size) { 0 } + data.recentLevels
-        }
-    }
-
-    Column(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color(0x99121212))
-            .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0x6E0A0A0A))
+            .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(14.dp))
             .combinedClickable(
                 onClick = onTap,
                 onLongClick = onLongPress,
             )
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+            .padding(6.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Code,
-                    contentDescription = null,
-                    tint = NullColors.PureWhite,
-                    modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    text = "@${data.username}",
-                    color = NullColors.PureWhite,
-                    fontFamily = NullFonts.Mono,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                )
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val rows = 7
+            val gap = 1.6.dp.toPx()
+            val cellByH = ((size.height - gap * (rows - 1)) / rows).coerceAtLeast(4f)
+            val cols = kotlin.math.ceil(((size.width + gap) / (cellByH + gap)).toDouble()).toInt().coerceIn(14, 32)
+            val cell = minOf(cellByH, ((size.width - gap * (cols - 1)) / cols).coerceAtLeast(4f))
+            val totalCells = cols * rows
+            val paddedLevels = if (data.recentLevels.size >= totalCells) {
+                data.recentLevels.takeLast(totalCells)
+            } else {
+                List(totalCells - data.recentLevels.size) { 0 } + data.recentLevels
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (data.isLoaded) {
-                    Text(
-                        text = "${data.totalLastYear} commits",
-                        color = NullColors.InkSecondary,
-                        fontFamily = NullFonts.Mono,
-                        fontSize = 10.5.sp,
-                    )
-                    if (data.currentStreak > 0) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.14f))
-                                .padding(horizontal = 7.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = "${data.currentStreak}d",
-                                color = NullColors.PureWhite,
-                                fontFamily = NullFonts.Mono,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.5.sp,
-                            )
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Syncing...",
-                        color = NullColors.InkTertiary,
-                        fontFamily = NullFonts.Mono,
-                        fontSize = 10.sp,
-                    )
-                }
-            }
-        }
 
-        // Pure monochrome 18x7 contribution heatmap
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(76.dp),
-        ) {
-            val gap = 4.dp.toPx()
-            val cellW = (size.width - gap * (cols - 1)) / cols
-            val cellH = (size.height - gap * (rows - 1)) / rows
-            val cell = minOf(cellW, cellH)
             val totalGridW = cols * cell + (cols - 1) * gap
             val totalGridH = rows * cell + (rows - 1) * gap
             val startX = (size.width - totalGridW) / 2f
             val startY = (size.height - totalGridH) / 2f
-            val radius = (cell * 0.28f).coerceAtLeast(2f)
+            val corner = 1.6.dp.toPx()
 
             for (c in 0 until cols) {
                 for (r in 0 until rows) {
                     val idx = c * rows + r
                     val level = paddedLevels.getOrElse(idx) { 0 }
-                    val alpha = when (level) {
-                        0 -> 0.08f
-                        1 -> 0.28f
-                        2 -> 0.50f
-                        3 -> 0.74f
-                        else -> 0.98f
+                    val tileColor = when (level) {
+                        0 -> Color(0xFF1E1E1E)
+                        1 -> Color(0xFF4C4C4C)
+                        2 -> Color(0xFF848484)
+                        3 -> Color(0xFFC2C2C2)
+                        else -> Color(0xFFF4F4F4)
                     }
                     drawRoundRect(
-                        color = Color.White.copy(alpha = alpha),
+                        color = tileColor,
                         topLeft = Offset(startX + c * (cell + gap), startY + r * (cell + gap)),
                         size = Size(cell, cell),
-                        cornerRadius = CornerRadius(radius, radius),
+                        cornerRadius = CornerRadius(corner, corner),
                     )
                 }
             }

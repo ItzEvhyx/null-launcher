@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.LocationOn
@@ -396,6 +397,7 @@ fun QuietPermissionsBottomSheet(
     onGrantNotificationAccess: () -> Unit,
     onGrantLocation: () -> Unit,
     onGrantWriteSettings: () -> Unit,
+    onGrantWallpaperBlur: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     NullBottomCardSheet(onDismiss = onDismiss) {
@@ -407,6 +409,13 @@ fun QuietPermissionsBottomSheet(
             desc = "Notification shade & live cover art",
             granted = permissionState.hasNotificationAccess,
             onAllow = onGrantNotificationAccess,
+        )
+        PermissionRow(
+            icon = Icons.Rounded.BlurOn,
+            title = "Wallpaper Glass Blur",
+            desc = "Blur live wallpaper behind controls & search",
+            granted = permissionState.hasWallpaperBlurAccess,
+            onAllow = onGrantWallpaperBlur,
         )
         PermissionRow(
             icon = Icons.Rounded.LocationOn,

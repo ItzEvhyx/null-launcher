@@ -37,7 +37,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nullos.launcher.core.designsystem.theme.NullColors
 import com.nullos.launcher.core.designsystem.theme.NullTheme
 import com.nullos.launcher.feature.home.ActiveSheet
+import com.nullos.launcher.feature.home.NullHomeActions
 import com.nullos.launcher.feature.home.NullHomeScreen
+import com.nullos.launcher.feature.home.NullHomeUiState
 import com.nullos.launcher.feature.onboarding.DefaultHomeStepScreen
 import com.nullos.launcher.feature.onboarding.PickFavoritesScreen
 import com.nullos.launcher.feature.onboarding.StillBreathWelcomeScreen
@@ -112,6 +114,21 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
+        // Render top status strip flush inside the top cutout band & request highest (120Hz) display refresh rate
+        runCatching {
+            val lp = window.attributes
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            val bestMode = display?.supportedModes?.maxByOrNull { it.refreshRate }
+            if (bestMode != null) {
+                lp.preferredDisplayModeId = bestMode.modeId
+            }
+            window.attributes = lp
+        }
+
         ContextCompat.registerReceiver(
             this,
             unlockReceiver,
@@ -169,6 +186,7 @@ private fun NullLauncherRoot(
     val weather by viewModel.weather.collectAsStateWithLifecycle()
     val mediaState by viewModel.mediaState.collectAsStateWithLifecycle()
     val albumArt by viewModel.albumArt.collectAsStateWithLifecycle()
+    val blurredWallpaper by viewModel.blurredWallpaper.collectAsStateWithLifecycle()
     val githubContributions by viewModel.githubContributions.collectAsStateWithLifecycle()
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
     val notificationSmallIcons by viewModel.notificationSmallIcons.collectAsStateWithLifecycle()
@@ -283,66 +301,72 @@ private fun NullLauncherRoot(
             LauncherRoute.HOME -> {
                 val activePrefs = prefs ?: return@AnimatedContent
                 NullHomeScreen(
-                    preferences = activePrefs,
-                    allApps = allApps,
-                    favorites = favorites,
-                    alphabetIndex = alphabetIndex,
-                    weather = weather,
-                    mediaState = mediaState,
-                    albumArt = albumArt,
-                    githubContributions = githubContributions,
-                    notifications = notifications,
-                    notificationSmallIcons = notificationSmallIcons,
-                    controlState = controlState,
-                    permissionState = permissionState,
-                    browsers = browsers,
-                    weLifePackage = viewModel.weLifePackage,
-                    unlockRippleNonce = unlockRippleNonce,
-                    homeResetNonce = homeResetNonce,
-                    externalSheetRequest = externalSheetRequest,
-                    onClearExternalSheetRequest = viewModel::clearExternalSheetRequest,
-                    onOverlayBlurChanged = onOverlayBlurChanged,
-                    getCachedIcon = viewModel::getCachedIcon,
-                    loadIcon = viewModel::loadIcon,
-                    getCachedPackageIcon = viewModel::getCachedPackageIcon,
-                    loadPackageIcon = viewModel::loadPackageIcon,
-                    fetchWebPreview = viewModel::fetchWebPreview,
-                    getShortcuts = viewModel::getShortcuts,
-                    onOpenClockApp = viewModel::openClockApp,
-                    onOpenGitHubApp = viewModel::openGitHubApp,
-                    onSaveGitHubUsername = viewModel::saveGitHubUsername,
-                    onOpenWeLife = viewModel::openWeLifeApp,
-                    onLaunchApp = viewModel::launchApp,
-                    onLaunchShortcut = viewModel::launchShortcut,
-                    onUnpinFavorite = viewModel::unpinFavorite,
-                    onMoveFavorite = viewModel::moveFavorite,
-                    onOpenAppInfo = viewModel::openAppInfo,
-                    onUninstallApp = viewModel::uninstallApp,
-                    onSaveQuote = viewModel::saveQuote,
-                    onResetQuote = viewModel::resetQuote,
-                    onSelectClockStyle = viewModel::selectClockStyle,
-                    onWebSearch = viewModel::performWebSearch,
-                    onOpenNullSettings = viewModel::openSettings,
-                    onOpenNotification = viewModel::openNotification,
-                    onDismissNotification = viewModel::dismissNotification,
-                    onClearAllNotifications = viewModel::clearAllNotifications,
-                    onSetBrightness = viewModel::setBrightness,
-                    onSetVolume = viewModel::setVolume,
-                    onToggleFlashlight = viewModel::toggleFlashlight,
-                    onToggleDnd = viewModel::toggleDnd,
-                    onToggleSound = viewModel::toggleSound,
-                    onToggleFocus = viewModel::toggleFocus,
-                    onOpenWifi = viewModel::openWifi,
-                    onOpenBluetooth = viewModel::openBluetooth,
-                    onOpenBattery = viewModel::openBattery,
-                    onOpenCast = viewModel::openCast,
-                    onOpenLocation = viewModel::openLocationSettings,
-                    onTogglePlayPause = viewModel::togglePlayPause,
-                    onSkipPrev = viewModel::skipPrev,
-                    onSkipNext = viewModel::skipNext,
-                    onGrantNotificationAccess = viewModel::openNotificationListenerSettings,
-                    onGrantLocation = onRequestLocationPermission,
-                    onGrantWriteSettings = viewModel::openWriteSettingsPermission,
+                    state = NullHomeUiState(
+                        preferences = activePrefs,
+                        allApps = allApps,
+                        favorites = favorites,
+                        alphabetIndex = alphabetIndex,
+                        weather = weather,
+                        mediaState = mediaState,
+                        albumArt = albumArt,
+                        blurredWallpaper = blurredWallpaper,
+                        githubContributions = githubContributions,
+                        notifications = notifications,
+                        notificationSmallIcons = notificationSmallIcons,
+                        controlState = controlState,
+                        permissionState = permissionState,
+                        browsers = browsers,
+                        weLifePackage = viewModel.weLifePackage,
+                        unlockRippleNonce = unlockRippleNonce,
+                        homeResetNonce = homeResetNonce,
+                        externalSheetRequest = externalSheetRequest,
+                    ),
+                    actions = NullHomeActions(
+                        onClearExternalSheetRequest = viewModel::clearExternalSheetRequest,
+                        onOverlayBlurChanged = onOverlayBlurChanged,
+                        getCachedIcon = viewModel::getCachedIcon,
+                        loadIcon = viewModel::loadIcon,
+                        getCachedPackageIcon = viewModel::getCachedPackageIcon,
+                        loadPackageIcon = viewModel::loadPackageIcon,
+                        fetchWebPreview = viewModel::fetchWebPreview,
+                        getShortcuts = viewModel::getShortcuts,
+                        onOpenClockApp = viewModel::openClockApp,
+                        onOpenGitHubApp = viewModel::openGitHubApp,
+                        onSaveGitHubUsername = viewModel::saveGitHubUsername,
+                        onOpenWeLife = viewModel::openWeLifeApp,
+                        onLaunchApp = viewModel::launchApp,
+                        onLaunchShortcut = viewModel::launchShortcut,
+                        onUnpinFavorite = viewModel::unpinFavorite,
+                        onMoveFavorite = viewModel::moveFavorite,
+                        onOpenAppInfo = viewModel::openAppInfo,
+                        onUninstallApp = viewModel::uninstallApp,
+                        onSaveQuote = viewModel::saveQuote,
+                        onResetQuote = viewModel::resetQuote,
+                        onSelectClockStyle = viewModel::selectClockStyle,
+                        onWebSearch = viewModel::performWebSearch,
+                        onOpenNullSettings = viewModel::openSettings,
+                        onOpenNotification = viewModel::openNotification,
+                        onDismissNotification = viewModel::dismissNotification,
+                        onClearAllNotifications = viewModel::clearAllNotifications,
+                        onSetBrightness = viewModel::setBrightness,
+                        onSetVolume = viewModel::setVolume,
+                        onToggleFlashlight = viewModel::toggleFlashlight,
+                        onToggleDnd = viewModel::toggleDnd,
+                        onToggleSound = viewModel::toggleSound,
+                        onToggleFocus = viewModel::toggleFocus,
+                        onOpenWifi = viewModel::openWifi,
+                        onOpenBluetooth = viewModel::openBluetooth,
+                        onOpenBattery = viewModel::openBattery,
+                        onOpenCast = viewModel::openCast,
+                        onOpenLocation = viewModel::openLocationSettings,
+                        onTogglePlayPause = viewModel::togglePlayPause,
+                        onSkipPrev = viewModel::skipPrev,
+                        onSkipNext = viewModel::skipNext,
+                        onGrantNotificationAccess = viewModel::openNotificationListenerSettings,
+                        onGrantLocation = onRequestLocationPermission,
+                        onGrantWriteSettings = viewModel::openWriteSettingsPermission,
+                        onGrantWallpaperBlur = viewModel::openWallpaperBlurPermission,
+                    ),
                 )
             }
         }

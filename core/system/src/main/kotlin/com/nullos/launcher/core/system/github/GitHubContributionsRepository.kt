@@ -80,8 +80,8 @@ class GitHubContributionsRepository @Inject constructor(
             idx--
         }
 
-        // Latest 18 weeks (126 days) for crisp 18x7 monochrome contribution heatmap
-        val recentLevels = parsedDays.takeLast(126).map { it.second }
+        // Latest 32 weeks (224 days) so dense big-square heatmap fills full width cleanly on any screen
+        val recentLevels = parsedDays.takeLast(224).map { it.second }
 
         val updated = GitHubContributions(
             username = cleanUser,

@@ -173,7 +173,7 @@ fun WaveAlphabetScrubberOverlay(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xE80A0A0A), Color(0xF2070707), Color(0xEA0A0A0A))
+                    listOf(Color(0x94080808), Color(0xA6070707), Color(0x98080808))
                 )
             )
             .pointerInput(Unit) {
@@ -463,7 +463,7 @@ fun HybridSearchOverlay(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xEA0A0A0A), Color(0xF4070707), Color(0xEC0A0A0A))
+                    listOf(Color(0x96080808), Color(0xA8070707), Color(0x9A080808))
                 )
             )
             .graphicsLayer {

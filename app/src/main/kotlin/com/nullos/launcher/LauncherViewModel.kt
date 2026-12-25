@@ -28,6 +28,7 @@ import com.nullos.launcher.core.system.controls.SystemControlBridge
 import com.nullos.launcher.core.system.github.GitHubContributionsRepository
 import com.nullos.launcher.core.system.media.MediaSessionBridge
 import com.nullos.launcher.core.system.notifications.NotificationStore
+import com.nullos.launcher.core.system.wallpaper.WallpaperBlurBridge
 import com.nullos.launcher.core.system.weather.WeatherRepository
 import com.nullos.launcher.feature.home.ActiveSheet
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -59,6 +60,7 @@ class LauncherViewModel @Inject constructor(
     private val browserResolver: BrowserResolver,
     private val webPreviewRepository: WebPreviewRepository,
     private val githubRepository: GitHubContributionsRepository,
+    private val wallpaperBlurBridge: WallpaperBlurBridge,
     private val systemControlBridge: SystemControlBridge,
     private val weatherRepository: WeatherRepository,
 ) : ViewModel() {
@@ -93,6 +95,7 @@ class LauncherViewModel @Inject constructor(
     val weather: StateFlow<WeatherSnapshot> = weatherRepository.weather
     val mediaState: StateFlow<MediaState> = mediaSessionBridge.mediaState
     val albumArt: StateFlow<ImageBitmap?> = mediaSessionBridge.albumArt
+    val blurredWallpaper: StateFlow<ImageBitmap?> = wallpaperBlurBridge.wallpaperBitmap
     val githubContributions: StateFlow<GitHubContributions> = githubRepository.contributions
     val notifications: StateFlow<List<InlineNotification>> = NotificationStore.notifications
     val notificationSmallIcons: StateFlow<Map<String, ImageBitmap>> = NotificationStore.smallIconsByKey
@@ -141,6 +144,7 @@ class LauncherViewModel @Inject constructor(
         _browsers.value = browserResolver.getInstalledBrowsers()
         systemControlBridge.refreshState()
         mediaSessionBridge.refreshActiveSession()
+        wallpaperBlurBridge.refreshWallpaper()
         NotificationStore.requestRefresh()
         viewModelScope.launch {
             weatherRepository.refreshIfPermitted()
@@ -312,6 +316,7 @@ class LauncherViewModel @Inject constructor(
     fun openLocationSettings() = systemControlBridge.openLocationSettings()
     fun openNotificationListenerSettings() = systemControlBridge.openNotificationListenerSettings()
     fun openWriteSettingsPermission() = systemControlBridge.openWriteSettingsPermission()
+    fun openWallpaperBlurPermission() = systemControlBridge.openWallpaperBlurPermission()
 
     fun togglePlayPause() = mediaSessionBridge.togglePlayPause()
     fun skipPrev() = mediaSessionBridge.skipPrevious()
