@@ -448,6 +448,7 @@ private fun PermissionRow(
             .clip(RoundedCornerShape(16.dp))
             .background(Color.White.copy(alpha = if (granted) 0.09f else 0.04f))
             .border(1.dp, Color.White.copy(alpha = if (granted) 0.24f else 0.10f), RoundedCornerShape(16.dp))
+            .clickable(enabled = !granted, onClick = onAllow)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,

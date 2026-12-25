@@ -896,31 +896,81 @@ fun RealVinylLyricsWidget(
         } else {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                val activeLines = mediaState.lyricsLines.ifEmpty {
-                    listOfNotNull(
-                        mediaState.title.takeIf { it.isNotBlank() },
-                        mediaState.artist.takeIf { it.isNotBlank() },
-                    )
-                }
-                activeLines.take(4).forEachIndexed { idx, line ->
+                // Song title + smaller artist name on the SAME row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
                     Text(
-                        text = line,
-                        color = when (idx) {
-                            0 -> NullColors.PureWhite
-                            1 -> NullColors.InkSecondary
-                            else -> NullColors.InkTertiary
-                        },
+                        text = mediaState.title.ifBlank { "Playing" },
+                        color = NullColors.PureWhite,
                         fontFamily = NullFonts.Serif,
-                        fontSize = when (idx) {
-                            0 -> 16.sp
-                            1 -> 14.sp
-                            else -> 12.5.sp
-                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
+                    if (mediaState.artist.isNotBlank()) {
+                        Text(
+                            text = mediaState.artist,
+                            color = NullColors.InkSecondary,
+                            fontFamily = NullFonts.Serif,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                // Live synced song lyrics right below
+                val lyricLines = mediaState.lyricsLines.filter {
+                    it.isNotBlank() &&
+                        !it.equals(mediaState.title, ignoreCase = true) &&
+                        !it.equals(mediaState.artist, ignoreCase = true)
+                }
+                if (lyricLines.isNotEmpty()) {
+                    lyricLines.take(3).forEachIndexed { idx, line ->
+                        Text(
+                            text = line,
+                            color = when (idx) {
+                                0 -> NullColors.InkPrimary.copy(alpha = 0.94f)
+                                1 -> NullColors.InkSecondary.copy(alpha = 0.82f)
+                                else -> NullColors.InkTertiary
+                            },
+                            fontFamily = NullFonts.Serif,
+                            fontSize = when (idx) {
+                                0 -> 13.5.sp
+                                1 -> 12.sp
+                                else -> 11.sp
+                            },
+                            lineHeight = 16.5.sp,
+                            maxLines = if (idx == 0) 2 else 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = NullColors.InkTertiary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "Syncing lyrics…",
+                            color = NullColors.InkTertiary,
+                            fontFamily = NullFonts.Serif,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

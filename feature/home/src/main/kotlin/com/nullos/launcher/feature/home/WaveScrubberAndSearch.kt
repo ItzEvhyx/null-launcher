@@ -174,7 +174,11 @@ fun WaveAlphabetScrubberOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x1808080A))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xBA050505), Color(0xC6040404), Color(0xBE050505))
+                )
+            )
             .pointerInput(Unit) {
                 detectTapGestures { onDismiss() }
             }
@@ -460,7 +464,11 @@ fun HybridSearchOverlay(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x1808080A))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xBC050505), Color(0xC8040404), Color(0xC0050505))
+                )
+            )
             .graphicsLayer {
                 translationY = animatedPullY * 0.55f
                 alpha = (1f - (animatedPullY / 420f)).coerceIn(0.45f, 1f)

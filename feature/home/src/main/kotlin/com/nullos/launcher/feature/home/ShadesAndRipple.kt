@@ -117,11 +117,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nullos.launcher.core.designsystem.R
-import com.nullos.launcher.core.designsystem.component.FrostedGlassNoise
 import com.nullos.launcher.core.designsystem.component.MonochromeCircleAppIcon
 import com.nullos.launcher.core.designsystem.component.NullMonochromeColorFilter
 import com.nullos.launcher.core.designsystem.component.NullSecondaryPillButton
-import com.nullos.launcher.core.designsystem.component.frostedGlassCard
 import com.nullos.launcher.core.designsystem.theme.NullColors
 import com.nullos.launcher.core.designsystem.theme.NullFonts
 import com.nullos.launcher.core.designsystem.theme.NullRadii
@@ -132,8 +130,12 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 
-// Frosted glass rim highlight
-private val GlassBorderBrush = FrostedGlassNoise.cardBorderBrush
+// Sleek darker neutral glass cards + crisp top-sheen hairline border
+private val GlassCardBg = Color(0xA8101010)
+private val GlassCardCompactBg = Color(0x8F111111)
+private val GlassBorderBrush = Brush.verticalGradient(
+    listOf(Color.White.copy(alpha = 0.19f), Color.White.copy(alpha = 0.05f))
+)
 
 @Composable
 fun UnlockRippleOverlay(
@@ -247,11 +249,15 @@ fun SystemShadeOverlay(
         }
     }
 
-    // Frosted Glass Backdrop is rendered by HomeScreen right beneath; keep a light frost tint here
+    // Sleek darker translucent dark-glass backdrop (zero milky gray haze)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0x1608080A))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xBA050505), Color(0xC6040404), Color(0xBE050505))
+                )
+            )
             .nestedScroll(shadeNestedScroll)
             .pointerInput(Unit) {
                 detectTapGestures { onDismissShade() }
@@ -281,7 +287,9 @@ fun SystemShadeOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(40.dp)
-                    .frostedGlassCard(CircleShape, compact = true)
+                    .clip(CircleShape)
+                    .background(Color(0xA6101010))
+                    .border(1.dp, GlassBorderBrush, CircleShape)
                     .padding(3.dp)
                     .onSizeChanged { trackWidthPx = it.width.toFloat() },
             ) {
@@ -508,7 +516,9 @@ private fun NotificationShadeContent(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 8.dp)
-                        .frostedGlassCard(CircleShape)
+                        .clip(CircleShape)
+                        .background(Color(0xB8141414))
+                        .border(1.dp, GlassBorderBrush, CircleShape)
                         .clickable(onClick = onClearAll)
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -561,7 +571,9 @@ private fun NotificationCardItem(
                 translationX = swipeOffsetX
                 alpha = (1f - (abs(swipeOffsetX) / 420f)).coerceIn(0.25f, 1f)
             }
-            .frostedGlassCard(cardShape, compact = compact)
+            .clip(cardShape)
+            .background(if (compact) GlassCardCompactBg else GlassCardBg)
+            .border(1.dp, GlassBorderBrush, cardShape)
             .then(
                 if (item.isClearable) {
                     Modifier.pointerInput(item.key) {
@@ -948,13 +960,9 @@ private fun UpgradedControlCenterContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(64.dp)
-                        .then(
-                            if (state.focusModeEnabled) {
-                                Modifier.clip(CircleShape).background(NullColors.PureWhite).border(1.dp, GlassBorderBrush, CircleShape)
-                            } else {
-                                Modifier.frostedGlassCard(CircleShape)
-                            }
-                        )
+                        .clip(CircleShape)
+                        .background(if (state.focusModeEnabled) NullColors.PureWhite else GlassCardBg)
+                        .border(1.dp, GlassBorderBrush, CircleShape)
                         .clickable(onClick = onToggleFocus)
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -998,7 +1006,9 @@ private fun UpgradedControlCenterContent(
                 modifier = Modifier
                     .weight(1f)
                     .height(158.dp)
-                    .frostedGlassCard(RoundedCornerShape(28.dp))
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(GlassCardBg)
+                    .border(1.dp, GlassBorderBrush, RoundedCornerShape(28.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -1023,7 +1033,9 @@ private fun UpgradedControlCenterContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .frostedGlassCard(RoundedCornerShape(26.dp))
+                .clip(RoundedCornerShape(26.dp))
+                .background(GlassCardBg)
+                .border(1.dp, GlassBorderBrush, RoundedCornerShape(26.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -1168,7 +1180,9 @@ private fun UpgradedControlCenterContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .frostedGlassCard(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(GlassCardBg)
+                    .border(1.dp, GlassBorderBrush, RoundedCornerShape(22.dp))
                     .clickable(onClick = onOpenWeLife)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1227,7 +1241,9 @@ private fun StandaloneVerticalLiquidSlider(
     Box(
         modifier = modifier
             .height(176.dp)
-            .frostedGlassCard(RoundedCornerShape(NullRadii.controlSlider), compact = true)
+            .clip(RoundedCornerShape(NullRadii.controlSlider))
+            .background(Color(0xA6101010))
+            .border(1.dp, GlassBorderBrush, RoundedCornerShape(NullRadii.controlSlider))
             .onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
@@ -1272,13 +1288,9 @@ private fun MatteCircleToggle(
     Box(
         modifier = modifier
             .height(82.dp)
-            .then(
-                if (active) {
-                    Modifier.clip(CircleShape).background(NullColors.PureWhite).border(1.dp, GlassBorderBrush, CircleShape)
-                } else {
-                    Modifier.frostedGlassCard(CircleShape)
-                }
-            )
+            .clip(CircleShape)
+            .background(if (active) NullColors.PureWhite else GlassCardBg)
+            .border(1.dp, GlassBorderBrush, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

@@ -89,7 +89,6 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nullos.launcher.core.designsystem.brand.OfficialNullSigil
-import com.nullos.launcher.core.designsystem.component.FrostedGlassBackdrop
 import com.nullos.launcher.core.designsystem.component.MonochromeCircleAppIcon
 import com.nullos.launcher.core.designsystem.theme.NullColors
 import com.nullos.launcher.core.designsystem.theme.NullFonts
@@ -212,8 +211,12 @@ fun NullHomeScreen(
         }
     }
 
+    // Track the initial homeResetNonce so re-mounting Home after returning from Settings
+    // NEVER wipes an incoming externalSheetRequest (e.g. Permissions, Clock Style, Edit Quote)!
+    var lastHandledResetNonce by remember { mutableStateOf(state.homeResetNonce) }
     LaunchedEffect(state.homeResetNonce) {
-        if (state.homeResetNonce > 0) {
+        if (state.homeResetNonce > lastHandledResetNonce) {
+            lastHandledResetNonce = state.homeResetNonce
             showWaveScrubber = false
             edgeScrubRootY = null
             showSearchOverlay = false
@@ -223,31 +226,33 @@ fun NullHomeScreen(
         }
     }
 
-    val isOverlayOpen = showWaveScrubber || showSearchOverlay || activeShade != null || activeSheet != ActiveSheet.NONE
-    val shouldBlurWallpaper = isOverlayOpen || heldAppKey != null
+    val isFullScreenOverlay = showWaveScrubber || showSearchOverlay || activeShade != null
+    val isOverlayOpen = isFullScreenOverlay || activeSheet != ActiveSheet.NONE
+    val shouldBlurWallpaper = isFullScreenOverlay
     LaunchedEffect(shouldBlurWallpaper) {
         actions.onOverlayBlurChanged(shouldBlurWallpaper)
     }
 
-    // GPU-composited snappy springs (Home stays softly visible & optically bent behind translucent overlays!)
+    // Keep Home 100% sharp & visible when a bottom sheet (e.g. Edit Quote) is open;
+    // only softly blur/scale Home behind full-screen overlays (Shades, Search, Wave Scrubber).
     val homeScale by animateFloatAsState(
-        targetValue = if (isOverlayOpen) 1.04f else 1f,
+        targetValue = if (isFullScreenOverlay) 1.04f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
         label = "homeScale",
     )
     val homeAlpha by animateFloatAsState(
-        targetValue = if (isOverlayOpen) 0.48f else 1f,
+        targetValue = when {
+            showWaveScrubber || showSearchOverlay -> 0.16f
+            activeShade != null -> 0.20f
+            else -> 1f
+        },
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
         label = "homeAlpha",
     )
-    val overlayBackdropAlpha by animateFloatAsState(
-        targetValue = when {
-            showWaveScrubber || showSearchOverlay || activeShade != null -> 1f
-            activeSheet != ActiveSheet.NONE -> 0.55f
-            else -> 0f
-        },
+    val liveWallpaperBlurAlpha by animateFloatAsState(
+        targetValue = if (isFullScreenOverlay) 1f else 0f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
-        label = "overlayBackdropAlpha",
+        label = "liveWallpaperBlurAlpha",
     )
 
     var lastDownX by remember { mutableStateOf(0f) }
@@ -326,7 +331,26 @@ fun NullHomeScreen(
                 }
             },
     ) {
-        // HOME LAYER — Fixed non-animated blur when overlay is open + optical bend scale + touch lock
+        // Optional Live Blurred Wallpaper behind full-screen overlays (when Wallpaper Glass Blur is granted)
+        val liveWall = state.blurredWallpaper
+        if (liveWall != null && liveWallpaperBlurAlpha > 0.01f) {
+            Image(
+                bitmap = liveWall,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = liveWallpaperBlurAlpha
+                        scaleX = 1.06f
+                        scaleY = 1.06f
+                    }
+                    .blur(28.dp, BlurredEdgeTreatment.Unbounded),
+            )
+        }
+
+        // HOME LAYER — Stays 100% sharp & visible behind bottom sheets (Edit Quote, Clock Styles, etc.);
+        // only blurs + touch-locks behind full-screen Shades / Search / Wave Scrubber!
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -336,9 +360,9 @@ fun NullHomeScreen(
                     alpha = homeAlpha
                 }
                 .then(
-                    if (isOverlayOpen) {
+                    if (isFullScreenOverlay) {
                         Modifier
-                            .blur(26.dp, BlurredEdgeTreatment.Unbounded)
+                            .blur(22.dp, BlurredEdgeTreatment.Unbounded)
                             .pointerInput(Unit) {
                                 awaitPointerEventScope {
                                     while (true) {
@@ -364,8 +388,8 @@ fun NullHomeScreen(
                     .fillMaxSize()
                     .navigationBarsPadding(),
             ) {
-                // Flush right inside the top 36dp cutout status band (zero awkward top margin!)
-                if (state.preferences.immersiveTopSwipeOverride) {
+                // Flush right inside the top 36dp cutout status band; yield to system bar while a ModalBottomSheet dialog is open
+                if (state.preferences.immersiveTopSwipeOverride && activeSheet == ActiveSheet.NONE) {
                     NullMinimalTopStrip(
                         use24HourClock = state.preferences.use24HourClock,
                         notifications = state.notifications,
@@ -375,9 +399,7 @@ fun NullHomeScreen(
                         onOpenControlCenter = { activeShade = ShadeMode.CONTROL_CENTER },
                     )
                 } else {
-                    Spacer(
-                        modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
-                    )
+                    Spacer(modifier = Modifier.height(36.dp))
                 }
 
                 Column(
@@ -679,13 +701,6 @@ fun NullHomeScreen(
                 }
             }
         }
-
-        // Genuine Frosted Glass Backdrop layer behind Notifications, Controls, Search, and Wave Scrubber
-        FrostedGlassBackdrop(
-            blurredWallpaper = state.blurredWallpaper,
-            wallpaperPalette = state.wallpaperPalette,
-            alpha = overlayBackdropAlpha,
-        )
 
         NullHomeOverlaysHost(
             state = state,

@@ -110,7 +110,7 @@ fun NullBottomCardSheet(
         ),
         containerColor = NullColors.SheetSurface,
         contentColor = NullColors.InkPrimary,
-        scrimColor = NullColors.Scrim,
+        scrimColor = Color(0x47000000),
         dragHandle = {
             Box(
                 modifier = Modifier
