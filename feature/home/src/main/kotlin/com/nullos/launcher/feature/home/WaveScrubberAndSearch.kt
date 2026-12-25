@@ -2,6 +2,7 @@ package com.nullos.launcher.feature.home
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -9,31 +10,34 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -61,10 +65,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -75,6 +85,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nullos.launcher.core.designsystem.component.MonochromeCircleAppIcon
@@ -88,12 +99,11 @@ import com.nullos.launcher.core.domain.model.WebSearchPreview
 import com.nullos.launcher.core.domain.physics.WaveMath
 import com.nullos.launcher.core.domain.usecase.SearchAppsUseCase
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
  * Niagara-style 120Hz Concave Gaussian Wave Scrubber Overlay.
- * Supports seamless single-gesture handoff from the Home screen right-edge touch (externalRootTouchY)
- * AND direct scrubbing / tap-outside-to-close / swipe-right-to-close.
  */
 @Composable
 fun WaveAlphabetScrubberOverlay(
@@ -119,7 +129,6 @@ fun WaveAlphabetScrubberOverlay(
     var internalScrubbing by remember { mutableStateOf(false) }
     var activeIndex by remember(letters) { mutableIntStateOf(0) }
 
-    // Continuous handoff from Home screen's right-edge finger slide
     LaunchedEffect(externalRootTouchY, railTopInRoot, railHeightPx, letters) {
         if (externalRootTouchY != null && railHeightPx > 1f) {
             val localY = (externalRootTouchY - railTopInRoot).coerceIn(0f, railHeightPx)
@@ -136,7 +145,7 @@ fun WaveAlphabetScrubberOverlay(
     val isActivelyScrubbing = externalRootTouchY != null || internalScrubbing
     val engagement by animateFloatAsState(
         targetValue = if (isActivelyScrubbing) 1f else 0.45f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
         label = "waveEngagement",
     )
 
@@ -162,8 +171,11 @@ fun WaveAlphabetScrubberOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(NullColors.OverlayDim)
-            // Consumes background taps & swipe-right to close cleanly without touching Home behind it
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xE80A0A0A), Color(0xF2070707), Color(0xEA0A0A0A))
+                )
+            )
             .pointerInput(Unit) {
                 detectTapGestures { onDismiss() }
             }
@@ -172,17 +184,16 @@ fun WaveAlphabetScrubberOverlay(
                 detectHorizontalDragGestures(
                     onDragStart = { totalX = 0f },
                     onHorizontalDrag = { _, drag -> totalX += drag },
-                    onDragEnd = { if (totalX > 110f) onDismiss() },
+                    onDragEnd = { if (totalX > 100f) onDismiss() },
                 )
             }
             .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
             .navigationBarsPadding(),
     ) {
-        // Left: Crisp Active Letter + Matching Apps
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 24.dp, end = 96.dp, top = 28.dp, bottom = 84.dp),
+                .padding(start = 24.dp, end = 96.dp, top = 26.dp, bottom = 84.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(
@@ -225,13 +236,12 @@ fun WaveAlphabetScrubberOverlay(
             }
         }
 
-        // Floating magnified letter indicator to the left of the concave wave peak while scrubbing
         val step = railHeightPx / letters.size.coerceAtLeast(1)
         val effectiveTouchY = localTouchY ?: ((activeIndex + 0.5f) * step)
         AnimatedVisibility(
             visible = isActivelyScrubbing,
-            enter = fadeIn(spring(stiffness = 500f)),
-            exit = fadeOut(spring(stiffness = 400f)),
+            enter = fadeIn(spring(stiffness = 700f)),
+            exit = fadeOut(spring(stiffness = 650f)),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(end = 96.dp),
@@ -259,7 +269,6 @@ fun WaveAlphabetScrubberOverlay(
             }
         }
 
-        // Right-edge Concave Wave Alphabet Rail
         Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
@@ -334,7 +343,6 @@ fun WaveAlphabetScrubberOverlay(
             }
         }
 
-        // Bottom Search Bar pill
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -365,7 +373,10 @@ fun WaveAlphabetScrubberOverlay(
 }
 
 /**
- * Hybrid Local App + Chosen Browser Search Overlay with Live Result Previews & Tap/Swipe Dismiss.
+ * Hybrid Local App + Chosen Browser Search Overlay with:
+ * - Live Wikipedia instant preview & Google autocomplete suggestions
+ * - Smooth interactive top-to-down pull-to-close gesture (works even over the app list!)
+ * - Tap outside to close
  */
 @Composable
 fun HybridSearchOverlay(
@@ -383,6 +394,14 @@ fun HybridSearchOverlay(
 ) {
     var query by remember { mutableStateOf("") }
     var webPreview by remember { mutableStateOf<WebSearchPreview?>(null) }
+    var pullDownOffset by remember { mutableFloatStateOf(0f) }
+    val animatedPullY by animateFloatAsState(
+        targetValue = pullDownOffset,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 700f),
+        label = "searchPullY",
+    )
+
+    val listState = rememberLazyListState()
     val focusRequester = remember { FocusRequester() }
     val searchUseCase = remember { SearchAppsUseCase() }
     val result = remember(query, allApps) { searchUseCase(query, allApps) }
@@ -402,38 +421,102 @@ fun HybridSearchOverlay(
         runCatching { focusRequester.requestFocus() }
     }
 
-    // Live debounced search preview & autocomplete suggestions
     LaunchedEffect(query) {
         val trimmed = query.trim()
         if (trimmed.length < 2) {
             webPreview = null
             return@LaunchedEffect
         }
-        delay(220L)
+        delay(200L)
         webPreview = fetchWebPreview(trimmed)
+    }
+
+    // Nested scroll connection so dragging downward from top of the app list glides & closes Search cleanly!
+    val pullDownNestedScroll = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && available.y > 0f && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) {
+                    pullDownOffset = (pullDownOffset + available.y).coerceAtLeast(0f)
+                    if (pullDownOffset > 145f) {
+                        pullDownOffset = 0f
+                        onDismiss()
+                    }
+                    return Offset(0f, available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pullDownOffset > 80f || (available.y > 1400f && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0)) {
+                    pullDownOffset = 0f
+                    onDismiss()
+                } else {
+                    pullDownOffset = 0f
+                }
+                return Velocity.Zero
+            }
+        }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(NullColors.OverlayDim)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xEA0A0A0A), Color(0xF4070707), Color(0xEC0A0A0A))
+                )
+            )
+            .graphicsLayer {
+                translationY = animatedPullY * 0.55f
+                alpha = (1f - (animatedPullY / 420f)).coerceIn(0.45f, 1f)
+            }
+            .nestedScroll(pullDownNestedScroll)
+            // Also catch direct top-to-down swipe anywhere outside scrolled list
             .pointerInput(Unit) {
-                detectTapGestures { onDismiss() }
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val startX = down.position.x
+                    val startY = down.position.y
+                    val startedNearTop = startY < 340f
+                    var dismissed = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull() ?: break
+                        if (!change.pressed) {
+                            if (!dismissed) pullDownOffset = 0f
+                            break
+                        }
+                        val dx = change.position.x - startX
+                        val dy = change.position.y - startY
+                        if (startedNearTop && dy > 110f && dy > abs(dx) * 1.4f && !dismissed) {
+                            dismissed = true
+                            pullDownOffset = 0f
+                            onDismiss()
+                            break
+                        }
+                    }
+                }
             }
             .pointerInput(Unit) {
-                var dragY = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { dragY = 0f },
-                    onVerticalDrag = { _, d -> dragY += d },
-                    onDragEnd = { if (dragY > 140f) onDismiss() },
-                )
+                detectTapGestures { onDismiss() }
             }
             .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))
             .navigationBarsPadding()
             .imePadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
+        // Subtle top pull-down handle indicator
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(bottom = 8.dp)
+                .width(38.dp)
+                .height(3.5.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.24f))
+        )
+
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -462,6 +545,7 @@ fun HybridSearchOverlay(
             }
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 contentPadding = PaddingValues(vertical = 4.dp),
@@ -495,7 +579,6 @@ fun HybridSearchOverlay(
                     }
                 }
 
-                // Chosen Browser Search Card + Live Result Preview + Suggestions directly below
                 result.webSearchQuery?.let { webQ ->
                     item(key = "browser_search_card") {
                         Column(
@@ -553,7 +636,6 @@ fun HybridSearchOverlay(
                                 }
                             }
 
-                            // Instant answer preview snippet
                             val preview = webPreview?.takeIf { it.query.equals(webQ, ignoreCase = true) }
                             val snippetText = preview?.snippet
                             if (snippetText != null) {
@@ -585,7 +667,6 @@ fun HybridSearchOverlay(
                                 }
                             }
 
-                            // Live suggestion preview rows
                             val suggestionItems = preview?.suggestions.orEmpty()
                             if (suggestionItems.isNotEmpty()) {
                                 HorizontalDivider(color = NullColors.BorderSubtle)
@@ -625,7 +706,6 @@ fun HybridSearchOverlay(
             }
         }
 
-        // Focused Bottom Search Input Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()

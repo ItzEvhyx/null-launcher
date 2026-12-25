@@ -53,9 +53,6 @@ import com.nullos.launcher.core.domain.model.WeatherSnapshot
 import java.time.LocalDate
 import java.time.LocalTime
 
-/**
- * Flush Bottom Card Sheet — Edit Home Quote (real Times New Roman serif preview, auto-quoted, 2 rows / 72 chars max).
- */
 @Composable
 fun EditQuoteBottomSheet(
     currentQuote: String,
@@ -142,12 +139,70 @@ fun EditQuoteBottomSheet(
     }
 }
 
-/**
- * Flush Bottom Card Sheet — 8 Clock Styles Picker with genuine live miniature visual previews & zero button overflow.
- */
+@Composable
+fun EditGitHubUserBottomSheet(
+    currentUsername: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var draft by remember(currentUsername) { mutableStateOf(currentUsername) }
+
+    NullBottomCardSheet(onDismiss = onDismiss) {
+        NullSheetHeaderRow(title = "GitHub Widget", badge = "CONTRIBUTIONS")
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color.White.copy(alpha = 0.06f))
+                .border(1.5.dp, Color.White.copy(alpha = 0.42f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(text = "@", color = NullColors.InkSecondary, fontFamily = NullFonts.Mono, fontSize = 15.sp)
+            BasicTextField(
+                value = draft,
+                onValueChange = { if (it.length <= 39) draft = it.replace(" ", "") },
+                singleLine = true,
+                cursorBrush = SolidColor(NullColors.PureWhite),
+                textStyle = TextStyle(color = NullColors.PureWhite, fontFamily = NullFonts.Mono, fontSize = 15.sp),
+                decorationBox = { inner ->
+                    if (draft.isEmpty()) {
+                        Text(text = "username", color = NullColors.InkTertiary, fontFamily = NullFonts.Mono, fontSize = 15.sp)
+                    }
+                    inner()
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            NullSecondaryPillButton(
+                text = "Cancel",
+                onClick = onDismiss,
+                modifier = Modifier.weight(1f),
+            )
+            NullPrimaryPillButton(
+                text = "Sync",
+                enabled = draft.isNotBlank(),
+                onClick = {
+                    onSave(draft)
+                    onDismiss()
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
 @Composable
 fun ClockStylePickerBottomSheet(
     activeStyle: ClockStyle,
+    use24HourClock: Boolean,
     weather: WeatherSnapshot,
     onSelectStyle: (ClockStyle) -> Unit,
     onDismiss: () -> Unit,
@@ -225,6 +280,7 @@ fun ClockStylePickerBottomSheet(
                             time = previewTime,
                             date = previewDate,
                             weather = weather,
+                            use24Hour = use24HourClock,
                         )
                     }
                 }
@@ -233,9 +289,6 @@ fun ClockStylePickerBottomSheet(
     }
 }
 
-/**
- * Flush Bottom Card Sheet — Browser Picker (Just once / Always).
- */
 @Composable
 fun BrowserPickerBottomSheet(
     pendingQuery: String?,
@@ -337,9 +390,6 @@ fun BrowserPickerBottomSheet(
     }
 }
 
-/**
- * Flush Bottom Card Sheet — Just-In-Time Permissions.
- */
 @Composable
 fun QuietPermissionsBottomSheet(
     permissionState: PermissionState,

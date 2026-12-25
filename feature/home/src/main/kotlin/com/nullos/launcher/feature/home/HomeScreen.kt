@@ -3,7 +3,6 @@ package com.nullos.launcher.feature.home
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -12,7 +11,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +26,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,18 +35,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
@@ -63,11 +63,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -95,6 +96,7 @@ import com.nullos.launcher.core.domain.model.BrowserApp
 import com.nullos.launcher.core.domain.model.ClockStyle
 import com.nullos.launcher.core.domain.model.ComponentKey
 import com.nullos.launcher.core.domain.model.ControlCenterState
+import com.nullos.launcher.core.domain.model.GitHubContributions
 import com.nullos.launcher.core.domain.model.InlineNotification
 import com.nullos.launcher.core.domain.model.MediaState
 import com.nullos.launcher.core.domain.model.NullPreferences
@@ -106,17 +108,8 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
-enum class ActiveSheet { NONE, EDIT_QUOTE, CLOCK_STYLES, BROWSER_PICKER, PERMISSIONS }
+enum class ActiveSheet { NONE, EDIT_QUOTE, CLOCK_STYLES, BROWSER_PICKER, PERMISSIONS, EDIT_GITHUB }
 
-/**
- * Null Launcher Home Screen:
- * - Pure neutral black/gray/white translucent glass over the user's live Android wallpaper
- * - Real RenderEffect blur + depth scaling behind every overlay (Wave Scrubber, Search, Shades, Sheets)
- * - Niagara-style single-gesture right-edge press & slide-left Wave Scrubber
- * - Full-screen top & body swipe-down (left = Notifications, right = Control Center) & swipe-up (Search)
- * - Smooth animated dropdown expansion on holding a favorite app (with chevrons & zero truncation)
- * - Tap Clock -> Open System Clock App; Hold Clock -> 8 Clock Styles Sheet
- */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NullHomeScreen(
@@ -127,10 +120,13 @@ fun NullHomeScreen(
     weather: WeatherSnapshot,
     mediaState: MediaState,
     albumArt: ImageBitmap?,
+    githubContributions: GitHubContributions,
     notifications: List<InlineNotification>,
+    notificationSmallIcons: Map<String, ImageBitmap>,
     controlState: ControlCenterState,
     permissionState: PermissionState,
     browsers: List<BrowserApp>,
+    weLifePackage: String,
     unlockRippleNonce: Int,
     homeResetNonce: Int,
     externalSheetRequest: ActiveSheet,
@@ -143,6 +139,9 @@ fun NullHomeScreen(
     fetchWebPreview: suspend (String) -> WebSearchPreview,
     getShortcuts: (ComponentKey) -> List<AppShortcutItem>,
     onOpenClockApp: () -> Unit,
+    onOpenGitHubApp: () -> Unit,
+    onSaveGitHubUsername: (String) -> Unit,
+    onOpenWeLife: () -> Unit,
     onLaunchApp: (ComponentKey) -> Unit,
     onLaunchShortcut: (AppShortcutItem) -> Unit,
     onUnpinFavorite: (ComponentKey) -> Unit,
@@ -154,6 +153,7 @@ fun NullHomeScreen(
     onSelectClockStyle: (ClockStyle) -> Unit,
     onWebSearch: (query: String, browserPkg: String?, saveAlways: Boolean) -> Unit,
     onOpenNullSettings: () -> Unit,
+    onOpenNotification: (String) -> Unit,
     onDismissNotification: (String) -> Unit,
     onClearAllNotifications: () -> Unit,
     onSetBrightness: (Float) -> Unit,
@@ -206,33 +206,27 @@ fun NullHomeScreen(
     }
 
     val isOverlayOpen = showWaveScrubber || showSearchOverlay || activeShade != null || activeSheet != ActiveSheet.NONE
-    LaunchedEffect(isOverlayOpen) {
-        onOverlayBlurChanged(isOverlayOpen)
+    val shouldBlurWallpaper = isOverlayOpen || heldAppKey != null
+    LaunchedEffect(shouldBlurWallpaper) {
+        onOverlayBlurChanged(shouldBlurWallpaper)
     }
 
-    // Real Android 12+ RenderEffect blur + depth recession on Home behind ALL overlays
-    val homeBlurDp by animateDpAsState(
-        targetValue = if (isOverlayOpen) 24.dp else 0.dp,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f),
-        label = "homeBlur",
-    )
+    // Pure GPU-composited snappy springs (ZERO per-frame Compose Modifier.blur shader reallocations!)
     val homeScale by animateFloatAsState(
         targetValue = if (isOverlayOpen) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f),
         label = "homeScale",
     )
     val homeAlpha by animateFloatAsState(
         targetValue = when {
-            showWaveScrubber || showSearchOverlay -> 0.10f
-            activeShade != null -> 0.18f
-            activeSheet != ActiveSheet.NONE -> 0.35f
+            showWaveScrubber || showSearchOverlay || activeShade != null -> 0f
+            activeSheet != ActiveSheet.NONE -> 0.28f
             else -> 1f
         },
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 420f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f),
         label = "homeAlpha",
     )
 
-    // Nested scroll connection so swiping down/up EVEN OVER the favorites list opens Shades / Search smoothly!
     var lastDownX by remember { mutableStateOf(0f) }
     var rootWidthPx by remember { mutableStateOf(1080f) }
     val homeNestedScroll = remember {
@@ -241,7 +235,7 @@ fun NullHomeScreen(
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 if (source == NestedScrollSource.UserInput && !isOverlayOpen) {
                     overscrollY += available.y
-                    if (overscrollY > 95f) {
+                    if (overscrollY > 82f) {
                         overscrollY = 0f
                         heldAppKey = null
                         activeShade = if (lastDownX < rootWidthPx * 0.5f) {
@@ -249,7 +243,7 @@ fun NullHomeScreen(
                         } else {
                             ShadeMode.CONTROL_CENTER
                         }
-                    } else if (overscrollY < -95f) {
+                    } else if (overscrollY < -82f) {
                         overscrollY = 0f
                         heldAppKey = null
                         showSearchOverlay = true
@@ -270,7 +264,6 @@ fun NullHomeScreen(
             .fillMaxSize()
             .background(NullColors.HomeWallpaperScrim)
             .onGloballyPositioned { rootWidthPx = it.size.width.toFloat().coerceAtLeast(1f) }
-            // Global initial-pass tracker for top-edge / body swipes when no overlay is open
             .pointerInput(isOverlayOpen) {
                 if (isOverlayOpen) return@pointerInput
                 awaitEachGesture {
@@ -288,7 +281,7 @@ fun NullHomeScreen(
                         val dx = change.position.x - startX
                         val dy = change.position.y - startY
 
-                        if (!triggered && !isNearRightEdge && abs(dy) > 88f && abs(dy) > abs(dx) * 1.35f) {
+                        if (!triggered && !isNearRightEdge && abs(dy) > 78f && abs(dy) > abs(dx) * 1.3f) {
                             triggered = true
                             heldAppKey = null
                             if (dy > 0f) {
@@ -306,7 +299,7 @@ fun NullHomeScreen(
                 }
             },
     ) {
-        // HOME LAYER (blurred + scaled down behind overlays; swallows ALL touches whenever an overlay is active!)
+        // HOME LAYER — GPU-only alpha & scale, swallows ALL touches when any overlay is active!
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -315,11 +308,6 @@ fun NullHomeScreen(
                     scaleY = homeScale
                     alpha = homeAlpha
                 }
-                .then(
-                    if (homeBlurDp > 0.5.dp) {
-                        Modifier.blur(homeBlurDp, BlurredEdgeTreatment.Unbounded)
-                    } else Modifier
-                )
                 .then(
                     if (isOverlayOpen) {
                         Modifier.pointerInput(Unit) {
@@ -349,33 +337,38 @@ fun NullHomeScreen(
                     .navigationBarsPadding()
                     .padding(horizontal = 24.dp),
             ) {
-                // Minimal Linux-inspired monochrome status strip when immersive top-swipe override hides system status bar
                 if (preferences.immersiveTopSwipeOverride) {
                     NullMinimalTopStrip(
-                        notificationCount = notifications.size,
+                        use24HourClock = preferences.use24HourClock,
+                        notifications = notifications,
+                        smallIcons = notificationSmallIcons,
                         controlState = controlState,
                         onOpenNotifications = { activeShade = ShadeMode.NOTIFICATIONS },
                         onOpenControlCenter = { activeShade = ShadeMode.CONTROL_CENTER },
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                 } else {
-                    Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
                 }
 
-                // Zone 1: Top Widget Pager (8 Clock Styles <-> 50%-Covered Real Vinyl & Lyrics)
+                // Zone 1: 3-Page Swipeable Top Widget Pager (Clock · Vinyl & Lyrics · GitHub Contributions)
                 TopWidgetPager(
                     clockStyle = preferences.clockStyle,
+                    use24HourClock = preferences.use24HourClock,
                     weather = weather,
                     mediaState = mediaState,
                     albumArt = albumArt,
+                    githubContributions = githubContributions,
                     onTapClock = onOpenClockApp,
                     onLongPressClock = { activeSheet = ActiveSheet.CLOCK_STYLES },
                     onToggleMediaPlay = onTogglePlayPause,
+                    onTapGitHub = onOpenGitHubApp,
+                    onLongPressGitHub = { activeSheet = ActiveSheet.EDIT_GITHUB },
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Zone 2: Uncontained Auto-Quoted Times New Roman Editorial Quote
+                // Zone 2: Uncontained Auto-Quoted Times New Roman Quote
                 Text(
                     text = "“${preferences.homeQuote}”",
                     color = NullColors.InkSecondary.copy(alpha = 0.90f),
@@ -392,7 +385,7 @@ fun NullHomeScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Zone 3: Scaled-Down Favorites Waterfall (30dp circular monochrome logos · 16.5sp labels · 18dp gap)
+                // Zone 3: Scaled Favorites Waterfall (30dp circular monochrome logos · 16.5sp · 18dp gap)
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
@@ -406,15 +399,14 @@ fun NullHomeScreen(
                         if (bmp == null) {
                             LaunchedEffect(app.key.stableId) { bmp = loadIcon(app.key) }
                         }
-                        val badgeCount = notifications.count { it.packageName == app.key.packageName }
+                        val badgeCount = notifications.count { it.packageName == app.key.packageName && !it.isOngoing }
 
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            // Stationary Favorite Row
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(if (isHeld) Color.White.copy(alpha = 0.08f) else Color.Transparent)
+                                    .background(if (isHeld) Color.White.copy(alpha = 0.09f) else Color.Transparent)
                                     .combinedClickable(
                                         onClick = {
                                             if (isHeld) {
@@ -498,17 +490,16 @@ fun NullHomeScreen(
                                 }
                             }
 
-                            // Modern Smooth Animated Dropdown Expansion directly under the row!
                             AnimatedVisibility(
                                 visible = isHeld,
                                 enter = expandVertically(
-                                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 460f),
+                                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
                                     expandFrom = Alignment.Top,
-                                ) + fadeIn(spring(stiffness = 500f)),
+                                ) + fadeIn(spring(stiffness = 700f)),
                                 exit = shrinkVertically(
-                                    animationSpec = spring(dampingRatio = 0.90f, stiffness = 500f),
+                                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f),
                                     shrinkTowards = Alignment.Top,
-                                ) + fadeOut(spring(stiffness = 500f)),
+                                ) + fadeOut(spring(stiffness = 700f)),
                             ) {
                                 HoldAppDropdownPanel(
                                     shortcuts = remember(app.key.stableId) { getShortcuts(app.key) },
@@ -534,7 +525,7 @@ fun NullHomeScreen(
                     }
                 }
 
-                // Zone 4: Clean Full-Width Bottom Search Pill
+                // Zone 4: Full-Width Bottom Search Pill
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -569,8 +560,7 @@ fun NullHomeScreen(
             }
         }
 
-        // NIAGARA-STYLE RIGHT-EDGE SINGLE-GESTURE WAVE SCRUBBER TRIGGER
-        // Press on the right edge & slide left or up/down in ONE continuous finger motion — zero lift required!
+        // Niagara-Style Right-Edge Single-Gesture Wave Scrubber Trigger
         if (!showSearchOverlay && activeShade == null && activeSheet == ActiveSheet.NONE) {
             var edgeStripTopInRoot by remember { mutableStateOf(0f) }
             Box(
@@ -586,7 +576,6 @@ fun NullHomeScreen(
                             val startY = down.position.y
                             var activated = false
 
-                            // Immediate activation on slide-left OR vertical scrub along the right edge
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull() ?: break
@@ -598,7 +587,7 @@ fun NullHomeScreen(
                                 val dy = change.position.y - startY
                                 val rootY = edgeStripTopInRoot + change.position.y
 
-                                if (!activated && (dx < -14f || abs(dy) > 12f || (change.uptimeMillis - down.uptimeMillis) > 110L)) {
+                                if (!activated && (dx < -12f || abs(dy) > 10f || (change.uptimeMillis - down.uptimeMillis) > 95L)) {
                                     activated = true
                                     heldAppKey = null
                                     showWaveScrubber = true
@@ -627,11 +616,11 @@ fun NullHomeScreen(
             }
         }
 
-        // Overlays: Wave Scrubber
+        // Overlays with snappy 120Hz critically damped springs
         AnimatedVisibility(
             visible = showWaveScrubber,
-            enter = fadeIn(spring(stiffness = 480f)),
-            exit = fadeOut(spring(stiffness = 480f)),
+            enter = fadeIn(spring(stiffness = 700f)),
+            exit = fadeOut(spring(stiffness = 700f)),
         ) {
             WaveAlphabetScrubberOverlay(
                 alphabetIndex = alphabetIndex,
@@ -655,11 +644,10 @@ fun NullHomeScreen(
             )
         }
 
-        // Overlays: Hybrid Search with smooth vertical slide + fade
         AnimatedVisibility(
             visible = showSearchOverlay,
-            enter = slideInVertically(spring(dampingRatio = 0.88f, stiffness = 460f)) { it / 8 } + fadeIn(spring(stiffness = 500f)),
-            exit = slideOutVertically(spring(dampingRatio = 0.90f, stiffness = 500f)) { it / 8 } + fadeOut(spring(stiffness = 500f)),
+            enter = slideInVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f)) { it / 10 } + fadeIn(spring(stiffness = 700f)),
+            exit = slideOutVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 720f)) { it / 10 } + fadeOut(spring(stiffness = 700f)),
         ) {
             HybridSearchOverlay(
                 allApps = allApps,
@@ -684,23 +672,25 @@ fun NullHomeScreen(
             )
         }
 
-        // Overlays: Top-Anchored Notifications & Control Center with smooth top slide + fade
         AnimatedVisibility(
             visible = activeShade != null,
-            enter = slideInVertically(spring(dampingRatio = 0.88f, stiffness = 440f)) { -it / 5 } + fadeIn(spring(stiffness = 480f)),
-            exit = slideOutVertically(spring(dampingRatio = 0.90f, stiffness = 500f)) { -it / 5 } + fadeOut(spring(stiffness = 480f)),
+            enter = slideInVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 650f)) { -it / 8 } + fadeIn(spring(stiffness = 700f)),
+            exit = slideOutVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 720f)) { -it / 8 } + fadeOut(spring(stiffness = 700f)),
         ) {
             activeShade?.let { shadeMode ->
                 SystemShadeOverlay(
                     mode = shadeMode,
                     notifications = notifications,
+                    notificationSmallIcons = notificationSmallIcons,
                     hasNotificationAccess = permissionState.hasNotificationAccess,
                     controlState = controlState,
                     mediaState = mediaState,
                     albumArt = albumArt,
+                    weLifePackage = weLifePackage,
                     getCachedPackageIcon = getCachedPackageIcon,
                     loadPackageIcon = loadPackageIcon,
                     onSwitchMode = { activeShade = it },
+                    onOpenNotification = onOpenNotification,
                     onDismissNotification = onDismissNotification,
                     onClearAllNotifications = onClearAllNotifications,
                     onOpenPermissions = { activeSheet = ActiveSheet.PERMISSIONS },
@@ -716,6 +706,7 @@ fun NullHomeScreen(
                     onOpenCast = onOpenCast,
                     onOpenLocation = onOpenLocation,
                     onOpenNullSettings = onOpenNullSettings,
+                    onOpenWeLife = onOpenWeLife,
                     onTogglePlayPause = onTogglePlayPause,
                     onSkipPrev = onSkipPrev,
                     onSkipNext = onSkipNext,
@@ -724,13 +715,11 @@ fun NullHomeScreen(
             }
         }
 
-        // Unlock Ripple Entrance Canvas
         if (preferences.unlockRippleEnabled) {
             UnlockRippleOverlay(triggerNonce = unlockRippleNonce)
         }
     }
 
-    // Unified Flush Mobile Bottom Card Sheets (tap scrim or swipe down to close)
     when (activeSheet) {
         ActiveSheet.EDIT_QUOTE -> EditQuoteBottomSheet(
             currentQuote = preferences.homeQuote,
@@ -739,8 +728,15 @@ fun NullHomeScreen(
             onDismiss = { activeSheet = ActiveSheet.NONE },
         )
 
+        ActiveSheet.EDIT_GITHUB -> EditGitHubUserBottomSheet(
+            currentUsername = preferences.githubUsername,
+            onSave = onSaveGitHubUsername,
+            onDismiss = { activeSheet = ActiveSheet.NONE },
+        )
+
         ActiveSheet.CLOCK_STYLES -> ClockStylePickerBottomSheet(
             activeStyle = preferences.clockStyle,
+            use24HourClock = preferences.use24HourClock,
             weather = weather,
             onSelectStyle = onSelectClockStyle,
             onDismiss = { activeSheet = ActiveSheet.NONE },
@@ -780,21 +776,33 @@ fun NullHomeScreen(
 }
 
 /**
- * Minimal monochrome Linux-style top status strip shown when Null overrides top system swipe on Home.
+ * Monochrome Top Status Strip mirroring native Android status bar cleanly:
+ * Left: 12hr/24hr time + live monochrome notification icons
+ * Right: Wi-Fi + VoLTE pill + 4G/5G signal bars + Battery pill
  */
 @Composable
 private fun NullMinimalTopStrip(
-    notificationCount: Int,
+    use24HourClock: Boolean,
+    notifications: List<InlineNotification>,
+    smallIcons: Map<String, ImageBitmap>,
     controlState: ControlCenterState,
     onOpenNotifications: () -> Unit,
     onOpenControlCenter: () -> Unit,
 ) {
-    var timeLabel by remember { mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))) }
-    LaunchedEffect(Unit) {
+    val pattern = if (use24HourClock) "HH:mm" else "h:mm"
+    var timeLabel by remember(pattern) { mutableStateOf(LocalTime.now().format(DateTimeFormatter.ofPattern(pattern))) }
+    LaunchedEffect(pattern) {
         while (true) {
-            timeLabel = LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+            timeLabel = LocalTime.now().format(DateTimeFormatter.ofPattern(pattern))
             delay(15_000L)
         }
+    }
+
+    val distinctNotifIcons = remember(notifications, smallIcons) {
+        notifications
+            .distinctBy { it.packageName }
+            .mapNotNull { smallIcons[it.key] }
+            .take(4)
     }
 
     Row(
@@ -804,6 +812,7 @@ private fun NullMinimalTopStrip(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Left: Time + live monochrome notification icons
         Row(
             modifier = Modifier
                 .clickable(
@@ -812,16 +821,38 @@ private fun NullMinimalTopStrip(
                     onClick = onOpenNotifications,
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Text(
                 text = timeLabel,
-                color = NullColors.InkSecondary,
-                fontFamily = NullFonts.Mono,
+                color = NullColors.InkPrimary,
+                fontFamily = NullFonts.Sans,
                 fontWeight = FontWeight.Medium,
-                fontSize = 11.5.sp,
+                fontSize = 12.5.sp,
             )
-            if (notificationCount > 0) {
+            if (distinctNotifIcons.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    distinctNotifIcons.forEach { bmp ->
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(NullColors.InkPrimary.copy(alpha = 0.88f)),
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    if (notifications.distinctBy { it.packageName }.size > 4) {
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .clip(CircleShape)
+                                .background(NullColors.InkSecondary)
+                        )
+                    }
+                }
+            } else if (notifications.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .size(6.dp)
@@ -831,6 +862,7 @@ private fun NullMinimalTopStrip(
             }
         }
 
+        // Right: Wi-Fi + VoLTE pill + 4G/Signal Bars + Battery Pill
         Row(
             modifier = Modifier
                 .clickable(
@@ -839,28 +871,106 @@ private fun NullMinimalTopStrip(
                     onClick = onOpenControlCenter,
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (controlState.wifiEnabled) {
-                Icon(Icons.Rounded.Wifi, contentDescription = null, tint = NullColors.InkSecondary, modifier = Modifier.size(13.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Wifi,
+                    contentDescription = null,
+                    tint = NullColors.InkPrimary,
+                    modifier = Modifier.size(13.5.dp),
+                )
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                Icon(Icons.Rounded.BatteryStd, contentDescription = null, tint = NullColors.InkSecondary, modifier = Modifier.size(14.dp))
-                Text(
-                    text = "${controlState.batteryPercent}%",
-                    color = NullColors.InkSecondary,
-                    fontFamily = NullFonts.Mono,
-                    fontSize = 11.sp,
+
+            if (controlState.volteActive) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(3.5.dp))
+                        .background(NullColors.PureWhite)
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "VoLTE",
+                        color = NullColors.PureBlack,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 7.5.sp,
+                        lineHeight = 8.sp,
+                    )
+                }
+            }
+
+            // Network type + 4 ascending signal bars
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (controlState.networkTypeLabel.isNotBlank()) {
+                    Text(
+                        text = controlState.networkTypeLabel,
+                        color = NullColors.InkPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 8.sp,
+                        lineHeight = 9.sp,
+                        modifier = Modifier.padding(bottom = 1.dp),
+                    )
+                }
+                SignalBarsGlyph(bars = controlState.signalBars)
+            }
+
+            // Crisp monochrome Battery pill (matches native status bar pill)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(1.5.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(NullColors.PureWhite)
+                        .padding(horizontal = 4.5.dp, vertical = 1.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "${controlState.batteryPercent}",
+                        color = NullColors.PureBlack,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(topEnd = 1.5.dp, bottomEnd = 1.5.dp))
+                        .background(NullColors.PureWhite.copy(alpha = 0.85f))
                 )
             }
         }
     }
 }
 
-/**
- * Modern sleek animated dropdown drawer underneath a held favorite row.
- * Zero label clipping ("Uninstall" fits cleanly), chevrons only, no "Shortcut" text spam.
- */
+@Composable
+private fun SignalBarsGlyph(bars: Int) {
+    val activeBars = bars.coerceIn(0, 4)
+    Canvas(modifier = Modifier.width(14.dp).height(10.dp)) {
+        val barCount = 4
+        val gap = 1.6.dp.toPx()
+        val barW = (size.width - gap * (barCount - 1)) / barCount
+        for (i in 0 until barCount) {
+            val hFrac = (i + 1) / barCount.toFloat()
+            val h = size.height * (0.28f + 0.72f * hFrac)
+            val lit = i < activeBars
+            drawRoundRect(
+                color = if (lit) Color.White else Color.White.copy(alpha = 0.25f),
+                topLeft = Offset(i * (barW + gap), size.height - h),
+                size = Size(barW, h),
+                cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
+            )
+        }
+    }
+}
+
 @Composable
 private fun HoldAppDropdownPanel(
     shortcuts: List<AppShortcutItem>,
@@ -874,7 +984,7 @@ private fun HoldAppDropdownPanel(
             .fillMaxWidth()
             .padding(top = 6.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(NullColors.Obsidian850)
+            .background(Color(0xE6141414))
             .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(16.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),

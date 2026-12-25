@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -78,11 +79,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Real Android 12+ SurfaceFlinger GPU blur behind the transparent launcher window.
+     * Blurs the live wallpaper directly behind Control Center, Notifications, Search, Wave Scrubber & Dropdowns!
+     */
     private fun applyWallpaperBlur(blur: Boolean) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
-                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                window.setBackgroundBlurRadius(if (blur) 64 else 0)
+                val radius = if (blur) 72 else 0
+                if (blur) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                }
+                val lp = window.attributes
+                if (lp.blurBehindRadius != radius) {
+                    lp.blurBehindRadius = radius
+                    window.attributes = lp
+                }
+                window.setBackgroundBlurRadius(radius)
             }
         }
     }
@@ -90,12 +105,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Transparent edge-to-edge host rendering live over the user's own Android wallpaper
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
         ContextCompat.registerReceiver(
             this,
@@ -154,7 +169,9 @@ private fun NullLauncherRoot(
     val weather by viewModel.weather.collectAsStateWithLifecycle()
     val mediaState by viewModel.mediaState.collectAsStateWithLifecycle()
     val albumArt by viewModel.albumArt.collectAsStateWithLifecycle()
+    val githubContributions by viewModel.githubContributions.collectAsStateWithLifecycle()
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
+    val notificationSmallIcons by viewModel.notificationSmallIcons.collectAsStateWithLifecycle()
     val controlState by viewModel.controlState.collectAsStateWithLifecycle()
     val permissionState by viewModel.permissionState.collectAsStateWithLifecycle()
     val browsers by viewModel.browsers.collectAsStateWithLifecycle()
@@ -175,7 +192,6 @@ private fun NullLauncherRoot(
         else -> LauncherRoute.HOME
     }
 
-    // Hide system status bar on Home when Top Swipe Controls override is enabled
     val hideSystemStatusBar = effectiveRoute == LauncherRoute.HOME && (prefs?.immersiveTopSwipeOverride == true)
     LaunchedEffect(hideSystemStatusBar) {
         onImmersiveStatusBarChanged(hideSystemStatusBar)
@@ -199,7 +215,7 @@ private fun NullLauncherRoot(
     AnimatedContent(
         targetState = effectiveRoute,
         transitionSpec = {
-            fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
+            fadeIn(animationSpec = tween(160)) togetherWith fadeOut(animationSpec = tween(130))
         },
         label = "launcherRoute",
     ) { route ->
@@ -251,6 +267,8 @@ private fun NullLauncherRoot(
                     onBack = viewModel::closeOverrideToHome,
                     onEditFavorites = viewModel::openEditFavoritesFromSettings,
                     onOpenClockStyles = { viewModel.openHomeSheetFromSettings(ActiveSheet.CLOCK_STYLES) },
+                    onToggleUse24HourClock = viewModel::setUse24HourClock,
+                    onOpenGitHubSettings = { viewModel.openHomeSheetFromSettings(ActiveSheet.EDIT_GITHUB) },
                     onOpenEditQuote = { viewModel.openHomeSheetFromSettings(ActiveSheet.EDIT_QUOTE) },
                     onToggleUnlockRipple = viewModel::setUnlockRippleEnabled,
                     onTestUnlockRipple = viewModel::previewUnlockRippleFromSettings,
@@ -272,10 +290,13 @@ private fun NullLauncherRoot(
                     weather = weather,
                     mediaState = mediaState,
                     albumArt = albumArt,
+                    githubContributions = githubContributions,
                     notifications = notifications,
+                    notificationSmallIcons = notificationSmallIcons,
                     controlState = controlState,
                     permissionState = permissionState,
                     browsers = browsers,
+                    weLifePackage = viewModel.weLifePackage,
                     unlockRippleNonce = unlockRippleNonce,
                     homeResetNonce = homeResetNonce,
                     externalSheetRequest = externalSheetRequest,
@@ -288,6 +309,9 @@ private fun NullLauncherRoot(
                     fetchWebPreview = viewModel::fetchWebPreview,
                     getShortcuts = viewModel::getShortcuts,
                     onOpenClockApp = viewModel::openClockApp,
+                    onOpenGitHubApp = viewModel::openGitHubApp,
+                    onSaveGitHubUsername = viewModel::saveGitHubUsername,
+                    onOpenWeLife = viewModel::openWeLifeApp,
                     onLaunchApp = viewModel::launchApp,
                     onLaunchShortcut = viewModel::launchShortcut,
                     onUnpinFavorite = viewModel::unpinFavorite,
@@ -299,6 +323,7 @@ private fun NullLauncherRoot(
                     onSelectClockStyle = viewModel::selectClockStyle,
                     onWebSearch = viewModel::performWebSearch,
                     onOpenNullSettings = viewModel::openSettings,
+                    onOpenNotification = viewModel::openNotification,
                     onDismissNotification = viewModel::dismissNotification,
                     onClearAllNotifications = viewModel::clearAllNotifications,
                     onSetBrightness = viewModel::setBrightness,

@@ -1,6 +1,7 @@
 package com.nullos.launcher.core.system.controls
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.content.Context
@@ -9,10 +10,14 @@ import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.PowerManager
+import android.provider.AlarmClock
 import android.provider.Settings
+import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.nullos.launcher.core.domain.model.ControlCenterState
 import com.nullos.launcher.core.domain.model.PermissionState
@@ -29,12 +34,19 @@ import javax.inject.Singleton
 class SystemControlBridge @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
+    companion object {
+        const val WELIFE_PACKAGE = "com.smartlife.nebula"
+        const val GITHUB_PACKAGE = "com.github.android"
+    }
+
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val cameraManager = context.getSystemService(CameraManager::class.java)
     private val notificationManager = context.getSystemService(NotificationManager::class.java)
     private val batteryManager = context.getSystemService(BatteryManager::class.java)
     private val powerManager = context.getSystemService(PowerManager::class.java)
     private val roleManager = context.getSystemService(RoleManager::class.java)
+    private val connectivityManager = context.getSystemService(ConnectivityManager::class.java)
+    private val telephonyManager = context.getSystemService(TelephonyManager::class.java)
 
     private val _controlState = MutableStateFlow(readSnapshot(null))
     val controlState: StateFlow<ControlCenterState> = _controlState.asStateFlow()
@@ -55,6 +67,7 @@ class SystemControlBridge @Inject constructor(
         _controlState.value = readSnapshot(_controlState.value)
     }
 
+    @SuppressLint("MissingPermission")
     private fun readSnapshot(prev: ControlCenterState?): ControlCenterState {
         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -66,11 +79,47 @@ class SystemControlBridge @Inject constructor(
         }.getOrDefault(false)
         val soundOn = audioManager.ringerMode == AudioManager.RINGER_MODE_NORMAL
         val batPct = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
+        val isCharging = runCatching { batteryManager.isCharging }.getOrDefault(false)
+
+        // Real Wi-Fi & Cellular telemetry
+        val activeCaps = runCatching {
+            connectivityManager?.getNetworkCapabilities(connectivityManager.activeNetwork)
+        }.getOrNull()
+        val wifiConnected = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ?: (prev?.wifiEnabled ?: true)
+
+        val simReady = runCatching {
+            telephonyManager?.simState == TelephonyManager.SIM_STATE_READY
+        }.getOrDefault(true)
+
+        val signalLevel = runCatching {
+            telephonyManager?.signalStrength?.level?.coerceIn(0, 4)
+        }.getOrNull() ?: if (simReady) 3 else 0
+
+        val netType = runCatching {
+            @Suppress("DEPRECATION")
+            when (telephonyManager?.dataNetworkType) {
+                TelephonyManager.NETWORK_TYPE_NR -> "5G"
+                TelephonyManager.NETWORK_TYPE_LTE -> "4G"
+                TelephonyManager.NETWORK_TYPE_HSPAP,
+                TelephonyManager.NETWORK_TYPE_HSPA,
+                TelephonyManager.NETWORK_TYPE_UMTS -> "3G"
+                else -> if (simReady) "4G" else ""
+            }
+        }.getOrDefault(if (simReady) "4G" else "")
+
+        val volteActive = runCatching {
+            val enhanced4g = Settings.Global.getInt(context.contentResolver, "volte_vt_enabled", 1) == 1
+            simReady && enhanced4g && (netType == "4G" || netType == "5G")
+        }.getOrDefault(simReady)
+
+        val hasWeLife = runCatching {
+            context.packageManager.getLaunchIntentForPackage(WELIFE_PACKAGE) != null
+        }.getOrDefault(false)
 
         return ControlCenterState(
             brightnessFraction = (curBri / 255f).coerceIn(0.05f, 1f),
             volumeFraction = (curVol.toFloat() / maxVol.toFloat()).coerceIn(0f, 1f),
-            wifiEnabled = prev?.wifiEnabled ?: true,
+            wifiEnabled = wifiConnected,
             bluetoothEnabled = prev?.bluetoothEnabled ?: false,
             batterySaverEnabled = powerManager.isPowerSaveMode,
             flashlightEnabled = prev?.flashlightEnabled ?: false,
@@ -78,6 +127,11 @@ class SystemControlBridge @Inject constructor(
             soundOn = soundOn,
             focusModeEnabled = prev?.focusModeEnabled ?: dnd,
             batteryPercent = if (batPct > 0) batPct else 87,
+            isCharging = isCharging,
+            signalBars = signalLevel,
+            networkTypeLabel = netType,
+            volteActive = volteActive,
+            hasWeLifeApp = hasWeLife,
         )
     }
 
@@ -153,9 +207,29 @@ class SystemControlBridge @Inject constructor(
     fun openNotificationListenerSettings() = launchSettingsIntent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
     fun openDndSettings() = launchSettingsIntent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
 
+    fun openWeLifeApp() {
+        val launch = context.packageManager.getLaunchIntentForPackage(WELIFE_PACKAGE)
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(launch) }
+        }
+    }
+
+    fun openGitHubApp(username: String) {
+        val launch = context.packageManager.getLaunchIntentForPackage(GITHUB_PACKAGE)
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { context.startActivity(launch) }.isSuccess) return
+        }
+        val uri = Uri.parse("https://github.com/${username.trim()}")
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
     /** Launches the user's installed system Clock app (TECNO/Pixel/Samsung/Xiaomi/AOSP). */
     fun openClockApp() {
-        val alarmIntent = Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).apply {
+        val alarmIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         if (runCatching { context.startActivity(alarmIntent) }.isSuccess) return

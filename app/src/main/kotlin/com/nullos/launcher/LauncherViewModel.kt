@@ -12,6 +12,7 @@ import com.nullos.launcher.core.domain.model.BrowserApp
 import com.nullos.launcher.core.domain.model.ClockStyle
 import com.nullos.launcher.core.domain.model.ComponentKey
 import com.nullos.launcher.core.domain.model.ControlCenterState
+import com.nullos.launcher.core.domain.model.GitHubContributions
 import com.nullos.launcher.core.domain.model.InlineNotification
 import com.nullos.launcher.core.domain.model.MediaState
 import com.nullos.launcher.core.domain.model.NullPreferences
@@ -24,6 +25,7 @@ import com.nullos.launcher.core.system.apps.LauncherAppsBridge
 import com.nullos.launcher.core.system.browser.BrowserResolver
 import com.nullos.launcher.core.system.browser.WebPreviewRepository
 import com.nullos.launcher.core.system.controls.SystemControlBridge
+import com.nullos.launcher.core.system.github.GitHubContributionsRepository
 import com.nullos.launcher.core.system.media.MediaSessionBridge
 import com.nullos.launcher.core.system.notifications.NotificationStore
 import com.nullos.launcher.core.system.weather.WeatherRepository
@@ -56,6 +58,7 @@ class LauncherViewModel @Inject constructor(
     private val mediaSessionBridge: MediaSessionBridge,
     private val browserResolver: BrowserResolver,
     private val webPreviewRepository: WebPreviewRepository,
+    private val githubRepository: GitHubContributionsRepository,
     private val systemControlBridge: SystemControlBridge,
     private val weatherRepository: WeatherRepository,
 ) : ViewModel() {
@@ -90,8 +93,11 @@ class LauncherViewModel @Inject constructor(
     val weather: StateFlow<WeatherSnapshot> = weatherRepository.weather
     val mediaState: StateFlow<MediaState> = mediaSessionBridge.mediaState
     val albumArt: StateFlow<ImageBitmap?> = mediaSessionBridge.albumArt
+    val githubContributions: StateFlow<GitHubContributions> = githubRepository.contributions
     val notifications: StateFlow<List<InlineNotification>> = NotificationStore.notifications
+    val notificationSmallIcons: StateFlow<Map<String, ImageBitmap>> = NotificationStore.smallIconsByKey
     val controlState: StateFlow<ControlCenterState> = systemControlBridge.controlState
+    val weLifePackage: String = SystemControlBridge.WELIFE_PACKAGE
 
     private val _permissionState = MutableStateFlow(systemControlBridge.getPermissionState())
     val permissionState: StateFlow<PermissionState> = _permissionState.asStateFlow()
@@ -135,8 +141,11 @@ class LauncherViewModel @Inject constructor(
         _browsers.value = browserResolver.getInstalledBrowsers()
         systemControlBridge.refreshState()
         mediaSessionBridge.refreshActiveSession()
+        NotificationStore.requestRefresh()
         viewModelScope.launch {
             weatherRepository.refreshIfPermitted()
+            val user = preferences.value?.githubUsername ?: NullPreferences.DEFAULT_GITHUB_USER
+            githubRepository.refresh(user)
         }
     }
 
@@ -211,6 +220,19 @@ class LauncherViewModel @Inject constructor(
     fun getShortcuts(key: ComponentKey): List<AppShortcutItem> = launcherAppsBridge.getAppShortcuts(key)
 
     fun openClockApp() = systemControlBridge.openClockApp()
+    fun openWeLifeApp() = systemControlBridge.openWeLifeApp()
+    fun openGitHubApp() {
+        val user = preferences.value?.githubUsername ?: NullPreferences.DEFAULT_GITHUB_USER
+        systemControlBridge.openGitHubApp(user)
+    }
+
+    fun saveGitHubUsername(raw: String) {
+        viewModelScope.launch {
+            preferencesRepository.setGitHubUsername(raw)
+            val cleaned = raw.trim().removePrefix("@").ifBlank { NullPreferences.DEFAULT_GITHUB_USER }
+            githubRepository.refresh(cleaned)
+        }
+    }
 
     fun launchApp(key: ComponentKey) {
         if (launcherAppsBridge.launchApp(key)) {
@@ -247,6 +269,10 @@ class LauncherViewModel @Inject constructor(
         viewModelScope.launch { preferencesRepository.setClockStyle(style) }
     }
 
+    fun setUse24HourClock(use24Hour: Boolean) {
+        viewModelScope.launch { preferencesRepository.setUse24HourClock(use24Hour) }
+    }
+
     fun setUnlockRippleEnabled(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setUnlockRippleEnabled(enabled) }
     }
@@ -264,6 +290,10 @@ class LauncherViewModel @Inject constructor(
         if (query.isNotBlank()) {
             browserResolver.openWebSearch(query, browserPackage)
         }
+    }
+
+    fun openNotification(key: String) {
+        NotificationStore.open(key)
     }
 
     fun dismissNotification(key: String) = NotificationStore.dismiss(key)

@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,12 +27,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -42,6 +43,8 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.LocationOn
@@ -50,6 +53,7 @@ import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.SwapVert
@@ -69,18 +73,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nullos.launcher.core.designsystem.R
 import com.nullos.launcher.core.designsystem.component.MonochromeCircleAppIcon
 import com.nullos.launcher.core.designsystem.component.NullMonochromeColorFilter
 import com.nullos.launcher.core.designsystem.component.NullSecondaryPillButton
@@ -91,11 +100,9 @@ import com.nullos.launcher.core.domain.model.ControlCenterState
 import com.nullos.launcher.core.domain.model.InlineNotification
 import com.nullos.launcher.core.domain.model.MediaState
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.hypot
 
-/**
- * Monochrome Concentric Unlock Ripple Entrance Overlay (fires on ACTION_USER_PRESENT).
- */
 @Composable
 fun UnlockRippleOverlay(
     triggerNonce: Int,
@@ -108,7 +115,7 @@ fun UnlockRippleOverlay(
         progress.snapTo(0f)
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 480, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)),
+            animationSpec = tween(durationMillis = 420, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)),
         )
         onAnimationComplete()
     }
@@ -136,25 +143,20 @@ fun UnlockRippleOverlay(
 
 enum class ShadeMode { NOTIFICATIONS, CONTROL_CENTER }
 
-/**
- * Gesture-first Notifications & Control Center Shade:
- * - Zero touch passthrough to Home background apps!
- * - HorizontalPager swipe left/right between Notifications and Control Center!
- * - Swipe up or tap empty space to dismiss cleanly!
- * - Standalone Brightness & Volume pills (zero redundant outer container)!
- * - Real album cover thumbnail inside Media Player card!
- */
 @Composable
 fun SystemShadeOverlay(
     mode: ShadeMode,
     notifications: List<InlineNotification>,
+    notificationSmallIcons: Map<String, ImageBitmap>,
     hasNotificationAccess: Boolean,
     controlState: ControlCenterState,
     mediaState: MediaState,
     albumArt: ImageBitmap?,
+    weLifePackage: String,
     getCachedPackageIcon: (String) -> ImageBitmap?,
     loadPackageIcon: suspend (String) -> ImageBitmap?,
     onSwitchMode: (ShadeMode) -> Unit,
+    onOpenNotification: (String) -> Unit,
     onDismissNotification: (String) -> Unit,
     onClearAllNotifications: () -> Unit,
     onOpenPermissions: () -> Unit,
@@ -170,6 +172,7 @@ fun SystemShadeOverlay(
     onOpenCast: () -> Unit,
     onOpenLocation: () -> Unit,
     onOpenNullSettings: () -> Unit,
+    onOpenWeLife: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipPrev: () -> Unit,
     onSkipNext: () -> Unit,
@@ -186,11 +189,14 @@ fun SystemShadeOverlay(
         if (next != mode) onSwitchMode(next)
     }
 
-    // Root absorbs ALL pointer events so background Home apps can NEVER be accidentally tapped!
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(NullColors.OverlayDim)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xE80A0A0A), Color(0xF0080808), Color(0xEA0A0A0A))
+                )
+            )
             .pointerInput(Unit) {
                 detectTapGestures { onDismissShade() }
             }
@@ -199,7 +205,7 @@ fun SystemShadeOverlay(
                 detectVerticalDragGestures(
                     onDragStart = { dragY = 0f },
                     onVerticalDrag = { _, d -> dragY += d },
-                    onDragEnd = { if (dragY < -90f) onDismissShade() },
+                    onDragEnd = { if (dragY < -85f) onDismissShade() },
                 )
             },
     ) {
@@ -211,7 +217,6 @@ fun SystemShadeOverlay(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Minimal Gesture-Synced Indicator Switcher
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -255,9 +260,14 @@ fun SystemShadeOverlay(
                 if (page == 0) {
                     NotificationShadeContent(
                         notifications = notifications,
+                        smallIcons = notificationSmallIcons,
                         hasAccess = hasNotificationAccess,
                         getCachedPackageIcon = getCachedPackageIcon,
                         loadPackageIcon = loadPackageIcon,
+                        onOpenNotification = {
+                            onDismissShade()
+                            onOpenNotification(it)
+                        },
                         onDismissOne = onDismissNotification,
                         onClearAll = onClearAllNotifications,
                         onOpenPermissions = onOpenPermissions,
@@ -268,6 +278,9 @@ fun SystemShadeOverlay(
                         state = controlState,
                         mediaState = mediaState,
                         albumArt = albumArt,
+                        weLifePackage = weLifePackage,
+                        getCachedPackageIcon = getCachedPackageIcon,
+                        loadPackageIcon = loadPackageIcon,
                         onSetBrightness = onSetBrightness,
                         onSetVolume = onSetVolume,
                         onToggleFlashlight = onToggleFlashlight,
@@ -283,6 +296,10 @@ fun SystemShadeOverlay(
                             onDismissShade()
                             onOpenNullSettings()
                         },
+                        onOpenWeLife = {
+                            onDismissShade()
+                            onOpenWeLife()
+                        },
                         onTogglePlayPause = onTogglePlayPause,
                         onSkipPrev = onSkipPrev,
                         onSkipNext = onSkipNext,
@@ -297,16 +314,19 @@ fun SystemShadeOverlay(
 @Composable
 private fun NotificationShadeContent(
     notifications: List<InlineNotification>,
+    smallIcons: Map<String, ImageBitmap>,
     hasAccess: Boolean,
     getCachedPackageIcon: (String) -> ImageBitmap?,
     loadPackageIcon: suspend (String) -> ImageBitmap?,
+    onOpenNotification: (String) -> Unit,
     onDismissOne: (String) -> Unit,
     onClearAll: () -> Unit,
     onOpenPermissions: () -> Unit,
     onDismissShade: () -> Unit,
 ) {
-    val priority = remember(notifications) { notifications.filter { !it.isSilent } }
-    val silent = remember(notifications) { notifications.filter { it.isSilent } }
+    val activeList = remember(notifications) { notifications.filter { !it.isSilent } }
+    val silentList = remember(notifications) { notifications.filter { it.isSilent } }
+    val hasClearable = remember(notifications) { notifications.any { it.isClearable } }
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (!hasAccess) {
@@ -317,13 +337,14 @@ private fun NotificationShadeContent(
             ) {
                 Text(text = "Notifications", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 19.sp)
                 Text(
-                    text = "Allow Notification Access to manage alerts here.",
+                    text = "Allow Notification Access to mirror system alerts here.",
                     color = NullColors.InkSecondary,
                     fontSize = 13.sp,
                 )
                 NullSecondaryPillButton(text = "Enable Access", onClick = onOpenPermissions)
             }
         } else if (notifications.isEmpty()) {
+            // Custom crisp white monochrome Cat + ...ZZZ illustration
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -333,120 +354,201 @@ private fun NotificationShadeContent(
                         onClick = onDismissShade,
                     ),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.06f))
-                        .border(1.dp, NullColors.BorderGlassStrong, CircleShape),
+                Image(
+                    painter = painterResource(id = R.drawable.ic_quiet_zzz),
+                    contentDescription = "All quiet",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.width(126.dp),
                 )
-                Text(text = "All quiet.", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 21.sp)
+                Text(text = "All quiet.", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
             }
         } else {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = 68.dp),
+                    .padding(bottom = if (hasClearable) 64.dp else 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(priority, key = { it.key }) { item ->
-                    var iconBmp by remember(item.packageName) { mutableStateOf(getCachedPackageIcon(item.packageName)) }
-                    if (iconBmp == null) {
-                        LaunchedEffect(item.packageName) { iconBmp = loadPackageIcon(item.packageName) }
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(NullColors.Obsidian850)
-                            .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(18.dp))
-                            .clickable { onDismissOne(item.key) }
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        ) {
-                            MonochromeCircleAppIcon(bitmap = iconBmp, fallbackLetter = item.appName, size = 22.dp)
-                            Text(text = item.appName, color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        }
-                        if (item.title.isNotBlank() && item.title != item.appName) {
-                            Text(text = item.title, color = NullColors.InkPrimary, fontWeight = FontWeight.Medium, fontSize = 13.5.sp)
-                        }
-                        if (item.text.isNotBlank()) {
-                            Text(text = item.text, color = NullColors.InkSecondary, fontSize = 12.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
+                items(activeList, key = { it.key }) { item ->
+                    NotificationCardItem(
+                        item = item,
+                        smallIcon = smallIcons[item.key],
+                        getCachedPackageIcon = getCachedPackageIcon,
+                        loadPackageIcon = loadPackageIcon,
+                        onOpen = { onOpenNotification(item.key) },
+                        onDismiss = { onDismissOne(item.key) },
+                    )
                 }
 
-                if (silent.isNotEmpty()) {
-                    item {
+                if (silentList.isNotEmpty()) {
+                    item(key = "silent_header") {
                         Text(
-                            text = "SILENT · ${silent.size}",
+                            text = "SILENT · ${silentList.size}",
                             color = NullColors.InkTertiary,
                             fontFamily = NullFonts.Mono,
                             fontSize = 10.sp,
                             letterSpacing = 1.sp,
-                            modifier = Modifier.padding(top = 4.dp),
+                            modifier = Modifier.padding(top = 6.dp, start = 4.dp),
                         )
                     }
-                    items(silent, key = { it.key }) { item ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(NullColors.Obsidian800)
-                                .border(1.dp, NullColors.BorderSubtle, RoundedCornerShape(14.dp))
-                                .clickable { onDismissOne(item.key) }
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${item.appName} · ${item.text.ifBlank { item.title }}",
-                                color = NullColors.InkSecondary,
-                                fontSize = 12.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                    items(silentList, key = { it.key }) { item ->
+                        NotificationCardItem(
+                            item = item,
+                            smallIcon = smallIcons[item.key],
+                            getCachedPackageIcon = getCachedPackageIcon,
+                            loadPackageIcon = loadPackageIcon,
+                            onOpen = { onOpenNotification(item.key) },
+                            onDismiss = { onDismissOne(item.key) },
+                            compact = true,
+                        )
                     }
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.14f))
-                    .border(1.dp, NullColors.BorderGlassStrong, CircleShape)
-                    .clickable(onClick = onClearAll)
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
-            ) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(16.dp))
-                Text(text = "Clear all", color = NullColors.PureWhite, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+            if (hasClearable) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .border(1.dp, NullColors.BorderGlassStrong, CircleShape)
+                        .clickable(onClick = onClearAll)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(16.dp))
+                    Text(text = "Clear all", color = NullColors.PureWhite, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                }
             }
         }
     }
 }
 
-/**
- * Top-Anchored Compact Neutral Monochrome Control Center:
- * - Standalone tall vertical Brightness & Volume pills (NO outer wrapper container!)
- * - Moon (DND) & Volume (Sound) circles below Focus Mode
- * - Media Player Card WITH real Album Cover image!
- */
+@Composable
+private fun NotificationCardItem(
+    item: InlineNotification,
+    smallIcon: ImageBitmap?,
+    getCachedPackageIcon: (String) -> ImageBitmap?,
+    loadPackageIcon: suspend (String) -> ImageBitmap?,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    compact: Boolean = false,
+) {
+    var pkgIcon by remember(item.packageName) { mutableStateOf(getCachedPackageIcon(item.packageName)) }
+    if (pkgIcon == null && smallIcon == null) {
+        LaunchedEffect(item.packageName) { pkgIcon = loadPackageIcon(item.packageName) }
+    }
+    var swipeOffsetX by remember(item.key) { mutableFloatStateOf(0f) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                translationX = swipeOffsetX
+                alpha = (1f - (abs(swipeOffsetX) / 420f)).coerceIn(0.25f, 1f)
+            }
+            .clip(RoundedCornerShape(if (compact) 15.dp else 18.dp))
+            .background(if (compact) NullColors.Obsidian800 else NullColors.Obsidian850)
+            .border(1.dp, if (compact) NullColors.BorderSubtle else NullColors.BorderGlass, RoundedCornerShape(if (compact) 15.dp else 18.dp))
+            .then(
+                if (item.isClearable) {
+                    Modifier.pointerInput(item.key) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                if (abs(swipeOffsetX) > 150f) onDismiss() else swipeOffsetX = 0f
+                            },
+                            onDragCancel = { swipeOffsetX = 0f },
+                            onHorizontalDrag = { _, drag -> swipeOffsetX += drag },
+                        )
+                    }
+                } else Modifier
+            )
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 14.dp, vertical = if (compact) 11.dp else 13.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                if (smallIcon != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            bitmap = smallIcon,
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(NullColors.PureWhite),
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                } else {
+                    MonochromeCircleAppIcon(bitmap = pkgIcon, fallbackLetter = item.appName, size = 22.dp)
+                }
+                Text(
+                    text = item.appName,
+                    color = NullColors.InkSecondary,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (item.isClearable) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss",
+                    tint = NullColors.InkTertiary,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clickable(onClick = onDismiss),
+                )
+            }
+        }
+        if (item.title.isNotBlank() && item.title != item.appName) {
+            Text(
+                text = item.title,
+                color = NullColors.PureWhite,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (item.text.isNotBlank()) {
+            Text(
+                text = item.text,
+                color = NullColors.InkSecondary,
+                fontSize = 12.5.sp,
+                maxLines = if (compact) 1 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 @Composable
 private fun UpgradedControlCenterContent(
     state: ControlCenterState,
     mediaState: MediaState,
     albumArt: ImageBitmap?,
+    weLifePackage: String,
+    getCachedPackageIcon: (String) -> ImageBitmap?,
+    loadPackageIcon: suspend (String) -> ImageBitmap?,
     onSetBrightness: (Float) -> Unit,
     onSetVolume: (Float) -> Unit,
     onToggleFlashlight: () -> Unit,
@@ -459,6 +561,7 @@ private fun UpgradedControlCenterContent(
     onOpenCast: () -> Unit,
     onOpenLocation: () -> Unit,
     onOpenNullSettings: () -> Unit,
+    onOpenWeLife: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipPrev: () -> Unit,
     onSkipNext: () -> Unit,
@@ -468,7 +571,7 @@ private fun UpgradedControlCenterContent(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Row 1: Two STANDALONE vertical liquid sliders (NO outer capsule wrapper!) + 2x2 Connectivity circles
+        // Row 1: Two STANDALONE vertical liquid sliders + 2x2 Connectivity circles
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -527,7 +630,7 @@ private fun UpgradedControlCenterContent(
             }
         }
 
-        // Row 2: Focus Mode + Moon (DND) & Volume (Sound) + 2x2 Utility Folder
+        // Row 2: Focus + Moon (DND) & Volume (Sound) + 2x2 Utility Folder
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -609,7 +712,7 @@ private fun UpgradedControlCenterContent(
             }
         }
 
-        // Row 3: Media Player Card WITH Real Album Art Cover Image
+        // Row 3: Media Player Card WITH Real Album Cover Image
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -707,7 +810,49 @@ private fun UpgradedControlCenterContent(
             }
         }
 
-        // Empty lower space cleanly dismisses on tap
+        // Row 4: Quick Shortcut to WeLife Smart Remote App (below Music Player)
+        if (state.hasWeLifeApp) {
+            var weLifeIcon by remember(weLifePackage) { mutableStateOf(getCachedPackageIcon(weLifePackage)) }
+            if (weLifeIcon == null) {
+                LaunchedEffect(weLifePackage) { weLifeIcon = loadPackageIcon(weLifePackage) }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(NullColors.ControlMatte)
+                    .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(22.dp))
+                    .clickable(onClick = onOpenWeLife)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (weLifeIcon != null) {
+                        MonochromeCircleAppIcon(bitmap = weLifeIcon, fallbackLetter = "W", size = 34.dp)
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.12f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.SettingsRemote, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(text = "WeLife", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(text = "Smart devices & remote", color = NullColors.InkTertiary, fontSize = 11.5.sp)
+                    }
+                }
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = NullColors.InkSecondary, modifier = Modifier.size(20.dp))
+            }
+        }
+
         Spacer(
             modifier = Modifier
                 .weight(1f)
@@ -721,9 +866,6 @@ private fun UpgradedControlCenterContent(
     }
 }
 
-/**
- * Standalone Vertical Liquid Slider Pill — directly the pill container itself (zero redundant outer container!).
- */
 @Composable
 private fun StandaloneVerticalLiquidSlider(
     fraction: Float,

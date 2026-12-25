@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
@@ -51,7 +52,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
@@ -67,6 +67,7 @@ import com.nullos.launcher.core.designsystem.component.NullMonochromeColorFilter
 import com.nullos.launcher.core.designsystem.theme.NullColors
 import com.nullos.launcher.core.designsystem.theme.NullFonts
 import com.nullos.launcher.core.domain.model.ClockStyle
+import com.nullos.launcher.core.domain.model.GitHubContributions
 import com.nullos.launcher.core.domain.model.MediaState
 import com.nullos.launcher.core.domain.model.WeatherCondition
 import com.nullos.launcher.core.domain.model.WeatherSnapshot
@@ -80,19 +81,37 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+private fun formatHourParts(time: LocalTime, use24Hour: Boolean): Pair<String, String> {
+    val hPlain = if (use24Hour) {
+        time.format(DateTimeFormatter.ofPattern("HH"))
+    } else {
+        time.format(DateTimeFormatter.ofPattern("h"))
+    }
+    val hPadded = if (use24Hour) {
+        time.format(DateTimeFormatter.ofPattern("HH"))
+    } else {
+        time.format(DateTimeFormatter.ofPattern("hh"))
+    }
+    return hPlain to hPadded
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TopWidgetPager(
     clockStyle: ClockStyle,
+    use24HourClock: Boolean,
     weather: WeatherSnapshot,
     mediaState: MediaState,
     albumArt: ImageBitmap?,
+    githubContributions: GitHubContributions,
     onTapClock: () -> Unit,
     onLongPressClock: () -> Unit,
     onToggleMediaPlay: () -> Unit,
+    onTapGitHub: () -> Unit,
+    onLongPressGitHub: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val view = LocalView.current
     var nowTime by remember { mutableStateOf(LocalTime.now()) }
     var nowDate by remember { mutableStateOf(LocalDate.now()) }
@@ -113,43 +132,57 @@ fun TopWidgetPager(
             state = pagerState,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(126.dp),
+                .height(128.dp),
         ) { page ->
-            if (page == 0) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .combinedClickable(
-                            onClick = onTapClock,
-                            onLongClick = {
-                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                onLongPressClock()
-                            },
-                        ),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    ClockStyleRenderer(
-                        style = clockStyle,
-                        time = nowTime,
-                        date = nowDate,
-                        weather = weather,
+            when (page) {
+                0 -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .combinedClickable(
+                                onClick = onTapClock,
+                                onLongClick = {
+                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                    onLongPressClock()
+                                },
+                            ),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        ClockStyleRenderer(
+                            style = clockStyle,
+                            time = nowTime,
+                            date = nowDate,
+                            weather = weather,
+                            use24Hour = use24HourClock,
+                        )
+                    }
+                }
+                1 -> {
+                    RealVinylLyricsWidget(
+                        mediaState = mediaState,
+                        albumArt = albumArt,
+                        onTapWidget = onToggleMediaPlay,
                     )
                 }
-            } else {
-                RealVinylLyricsWidget(
-                    mediaState = mediaState,
-                    albumArt = albumArt,
-                    onTapWidget = onToggleMediaPlay,
-                )
+                else -> {
+                    GitHubContributionsWidget(
+                        data = githubContributions,
+                        onTap = onTapGitHub,
+                        onLongPress = {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            onLongPressGitHub()
+                        },
+                    )
+                }
             }
         }
 
-        // Minimal dot-only pager indicator
+        // Minimal 3-dot pager indicator (Clock · Vinyl · GitHub)
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            repeat(2) { idx ->
+            repeat(3) { idx ->
                 val selected = pagerState.currentPage == idx
                 Box(
                     modifier = Modifier
@@ -164,7 +197,144 @@ fun TopWidgetPager(
 }
 
 /**
- * Clean custom monochrome weather glyph (replaces broken Material Grain dots).
+ * Monochrome GitHub Contributions Heatmap Widget (Page 3 of Top Widget Pager).
+ * Displays 18 weeks x 7 days of real public GitHub commits in 5 pure grayscale intensity levels.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun GitHubContributionsWidget(
+    data: GitHubContributions,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val cols = 18
+    val rows = 7
+    val totalCells = cols * rows
+    val paddedLevels = remember(data.recentLevels) {
+        if (data.recentLevels.size >= totalCells) {
+            data.recentLevels.takeLast(totalCells)
+        } else {
+            List(totalCells - data.recentLevels.size) { 0 } + data.recentLevels
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0x99121212))
+            .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(18.dp))
+            .combinedClickable(
+                onClick = onTap,
+                onLongClick = onLongPress,
+            )
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Code,
+                    contentDescription = null,
+                    tint = NullColors.PureWhite,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = "@${data.username}",
+                    color = NullColors.PureWhite,
+                    fontFamily = NullFonts.Mono,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (data.isLoaded) {
+                    Text(
+                        text = "${data.totalLastYear} commits",
+                        color = NullColors.InkSecondary,
+                        fontFamily = NullFonts.Mono,
+                        fontSize = 10.5.sp,
+                    )
+                    if (data.currentStreak > 0) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        ) {
+                            Text(
+                                text = "${data.currentStreak}d",
+                                color = NullColors.PureWhite,
+                                fontFamily = NullFonts.Mono,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.5.sp,
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Syncing...",
+                        color = NullColors.InkTertiary,
+                        fontFamily = NullFonts.Mono,
+                        fontSize = 10.sp,
+                    )
+                }
+            }
+        }
+
+        // Pure monochrome 18x7 contribution heatmap
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(76.dp),
+        ) {
+            val gap = 4.dp.toPx()
+            val cellW = (size.width - gap * (cols - 1)) / cols
+            val cellH = (size.height - gap * (rows - 1)) / rows
+            val cell = minOf(cellW, cellH)
+            val totalGridW = cols * cell + (cols - 1) * gap
+            val totalGridH = rows * cell + (rows - 1) * gap
+            val startX = (size.width - totalGridW) / 2f
+            val startY = (size.height - totalGridH) / 2f
+            val radius = (cell * 0.28f).coerceAtLeast(2f)
+
+            for (c in 0 until cols) {
+                for (r in 0 until rows) {
+                    val idx = c * rows + r
+                    val level = paddedLevels.getOrElse(idx) { 0 }
+                    val alpha = when (level) {
+                        0 -> 0.08f
+                        1 -> 0.28f
+                        2 -> 0.50f
+                        3 -> 0.74f
+                        else -> 0.98f
+                    }
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = alpha),
+                        topLeft = Offset(startX + c * (cell + gap), startY + r * (cell + gap)),
+                        size = Size(cell, cell),
+                        cornerRadius = CornerRadius(radius, radius),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Clean custom monochrome weather glyph.
  */
 @Composable
 fun WeatherGlyph(
@@ -183,7 +353,6 @@ fun WeatherGlyph(
             Canvas(modifier = Modifier.size(size)) {
                 val w = this.size.width
                 val h = this.size.height
-                // Minimal cloud puff
                 drawCircle(color = tint, radius = w * 0.22f, center = Offset(w * 0.34f, h * 0.38f))
                 drawCircle(color = tint, radius = w * 0.26f, center = Offset(w * 0.56f, h * 0.32f))
                 drawRoundRect(
@@ -192,7 +361,6 @@ fun WeatherGlyph(
                     size = Size(w * 0.72f, h * 0.26f),
                     cornerRadius = CornerRadius(h * 0.15f, h * 0.15f),
                 )
-                // Clean diagonal rain streaks
                 val strokeW = (w * 0.09f).coerceAtLeast(1.4f)
                 listOf(0.28f, 0.50f, 0.72f).forEach { xFrac ->
                     drawLine(
@@ -209,13 +377,11 @@ fun WeatherGlyph(
             Canvas(modifier = Modifier.size(size)) {
                 val w = this.size.width
                 val h = this.size.height
-                // Subtle sun ring peeking top-right
                 drawCircle(
                     color = tint.copy(alpha = 0.85f),
                     radius = w * 0.20f,
                     center = Offset(w * 0.72f, h * 0.28f),
                 )
-                // Cloud foreground
                 drawCircle(color = tint, radius = w * 0.22f, center = Offset(w * 0.34f, h * 0.54f))
                 drawCircle(color = tint, radius = w * 0.26f, center = Offset(w * 0.54f, h * 0.48f))
                 drawRoundRect(
@@ -259,8 +425,9 @@ private fun ClockStyleRenderer(
     time: LocalTime,
     date: LocalDate,
     weather: WeatherSnapshot,
+    use24Hour: Boolean,
 ) {
-    val hh = time.format(DateTimeFormatter.ofPattern("HH"))
+    val (hPlain, hPadded) = formatHourParts(time, use24Hour)
     val mm = time.format(DateTimeFormatter.ofPattern("mm"))
     val dateShort = date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.ENGLISH))
     val dateUpper = date.format(DateTimeFormatter.ofPattern("EEE · MMM d", Locale.ENGLISH)).uppercase()
@@ -269,7 +436,7 @@ private fun ClockStyleRenderer(
         ClockStyle.MINIMAL -> {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "$hh:$mm",
+                    text = "$hPlain:$mm",
                     color = NullColors.InkPrimary,
                     fontWeight = FontWeight.Light,
                     fontSize = 64.sp,
@@ -289,7 +456,7 @@ private fun ClockStyleRenderer(
         ClockStyle.SPLIT_FLAP -> {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf(hh, mm).forEach { digits ->
+                    listOf(hPadded, mm).forEach { digits ->
                         Box(
                             modifier = Modifier
                                 .size(width = 86.dp, height = 78.dp)
@@ -326,7 +493,7 @@ private fun ClockStyleRenderer(
 
         ClockStyle.DOT_MATRIX -> {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                DotMatrixTimeDisplay(hh = hh, mm = mm, widthDp = 200.dp, heightDp = 58.dp, cellPx = 11f, dotRadius = 3.4f)
+                DotMatrixTimeDisplay(hh = hPadded, mm = mm, widthDp = 200.dp, heightDp = 58.dp, cellPx = 11f, dotRadius = 3.4f)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -376,7 +543,7 @@ private fun ClockStyleRenderer(
         ClockStyle.SWISS_TALL -> {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "$hh:$mm",
+                    text = "$hPlain:$mm",
                     color = NullColors.PureWhite,
                     fontWeight = FontWeight.Black,
                     fontSize = 68.sp,
@@ -398,7 +565,7 @@ private fun ClockStyleRenderer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                RadialClockDial(text = "$hh:$mm", dialSize = 98.dp, fontSizeSp = 17f)
+                RadialClockDial(text = "$hPlain:$mm", dialSize = 98.dp, fontSizeSp = 17f)
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text(text = date.format(DateTimeFormatter.ofPattern("EEEE", Locale.ENGLISH)), color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                     Text(text = date.format(DateTimeFormatter.ofPattern("MMMM d", Locale.ENGLISH)), color = NullColors.InkSecondary, fontSize = 13.5.sp)
@@ -413,7 +580,7 @@ private fun ClockStyleRenderer(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy((-8).dp)) {
-                    Text(text = hh, color = NullColors.PureWhite, fontFamily = NullFonts.Serif, fontSize = 48.sp, lineHeight = 46.sp)
+                    Text(text = hPadded, color = NullColors.PureWhite, fontFamily = NullFonts.Serif, fontSize = 48.sp, lineHeight = 46.sp)
                     Text(text = mm, color = NullColors.InkSecondary, fontFamily = NullFonts.Serif, fontSize = 48.sp, lineHeight = 46.sp)
                 }
                 Box(modifier = Modifier.width(1.dp).height(68.dp).background(NullColors.BorderGlassStrong))
@@ -430,7 +597,7 @@ private fun ClockStyleRenderer(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(text = "$hh:$mm", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 46.sp, lineHeight = 48.sp)
+                    Text(text = "$hPlain:$mm", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 46.sp, lineHeight = 48.sp)
                     Box(modifier = Modifier.padding(bottom = 7.dp)) { WeatherInlineChip(weather) }
                 }
                 val days = listOf(
@@ -474,7 +641,7 @@ private fun ClockStyleRenderer(
 }
 
 /**
- * Genuine distinct visual miniature preview for each of the 8 Clock Styles inside the bottom picker sheet.
+ * Genuine distinct visual miniature preview for each of the 8 Clock Styles (respects 12hr/24hr format).
  */
 @Composable
 fun ClockStyleMiniPreview(
@@ -482,8 +649,9 @@ fun ClockStyleMiniPreview(
     time: LocalTime,
     date: LocalDate,
     weather: WeatherSnapshot,
+    use24Hour: Boolean,
 ) {
-    val hh = time.format(DateTimeFormatter.ofPattern("HH"))
+    val (hPlain, hPadded) = formatHourParts(time, use24Hour)
     val mm = time.format(DateTimeFormatter.ofPattern("mm"))
     val shortDate = date.format(DateTimeFormatter.ofPattern("EEE d", Locale.ENGLISH))
 
@@ -500,7 +668,7 @@ fun ClockStyleMiniPreview(
             when (style) {
                 ClockStyle.MINIMAL -> {
                     Text(
-                        text = "$hh:$mm",
+                        text = "$hPlain:$mm",
                         color = NullColors.PureWhite,
                         fontWeight = FontWeight.Light,
                         fontSize = 28.sp,
@@ -509,7 +677,7 @@ fun ClockStyleMiniPreview(
                 }
                 ClockStyle.SPLIT_FLAP -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        listOf(hh, mm).forEach { digits ->
+                        listOf(hPadded, mm).forEach { digits ->
                             Box(
                                 modifier = Modifier
                                     .size(width = 36.dp, height = 34.dp)
@@ -525,7 +693,7 @@ fun ClockStyleMiniPreview(
                     }
                 }
                 ClockStyle.DOT_MATRIX -> {
-                    DotMatrixTimeDisplay(hh = hh, mm = mm, widthDp = 124.dp, heightDp = 38.dp, cellPx = 7.4f, dotRadius = 2.25f)
+                    DotMatrixTimeDisplay(hh = hPadded, mm = mm, widthDp = 124.dp, heightDp = 38.dp, cellPx = 7.4f, dotRadius = 2.25f)
                 }
                 ClockStyle.EDITORIAL -> {
                     Row(
@@ -550,7 +718,7 @@ fun ClockStyleMiniPreview(
                 }
                 ClockStyle.SWISS_TALL -> {
                     Text(
-                        text = "$hh:$mm",
+                        text = "$hPlain:$mm",
                         color = NullColors.PureWhite,
                         fontWeight = FontWeight.Black,
                         fontSize = 30.sp,
@@ -562,7 +730,7 @@ fun ClockStyleMiniPreview(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        RadialClockDial(text = "$hh:$mm", dialSize = 42.dp, fontSizeSp = 8.5f)
+                        RadialClockDial(text = "$hPlain:$mm", dialSize = 42.dp, fontSizeSp = 8.5f)
                         Text(text = shortDate, color = NullColors.InkSecondary, fontSize = 11.sp)
                     }
                 }
@@ -572,7 +740,7 @@ fun ClockStyleMiniPreview(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy((-4).dp)) {
-                            Text(text = hh, color = NullColors.PureWhite, fontFamily = NullFonts.Serif, fontSize = 20.sp, lineHeight = 20.sp)
+                            Text(text = hPadded, color = NullColors.PureWhite, fontFamily = NullFonts.Serif, fontSize = 20.sp, lineHeight = 20.sp)
                             Text(text = mm, color = NullColors.InkSecondary, fontFamily = NullFonts.Serif, fontSize = 20.sp, lineHeight = 20.sp)
                         }
                         Box(modifier = Modifier.width(1.dp).height(30.dp).background(NullColors.BorderGlassStrong))
@@ -581,7 +749,7 @@ fun ClockStyleMiniPreview(
                 }
                 ClockStyle.WEEK_STRIP -> {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(text = "$hh:$mm", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                        Text(text = "$hPlain:$mm", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             listOf("M", "T", "W", "T", "F", "S", "S").forEachIndexed { idx, ch ->
                                 val isToday = idx + 1 == date.dayOfWeek.value

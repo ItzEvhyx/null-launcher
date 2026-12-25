@@ -21,7 +21,9 @@ import androidx.compose.material.icons.rounded.AccessTime
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -64,6 +66,8 @@ fun NullSettingsScreen(
     onBack: () -> Unit,
     onEditFavorites: () -> Unit,
     onOpenClockStyles: () -> Unit,
+    onToggleUse24HourClock: (Boolean) -> Unit,
+    onOpenGitHubSettings: () -> Unit,
     onOpenEditQuote: () -> Unit,
     onToggleUnlockRipple: (Boolean) -> Unit,
     onTestUnlockRipple: () -> Unit,
@@ -129,6 +133,22 @@ fun NullSettingsScreen(
             title = "Clock Style",
             subtitle = preferences.clockStyle.displayName,
             onClick = onOpenClockStyles,
+        )
+
+        SettingsToggleRow(
+            icon = Icons.Rounded.Schedule,
+            title = "24-Hour Clock",
+            subtitle = if (preferences.use24HourClock) "24-hour (16:52)" else "12-hour (4:52)",
+            checked = preferences.use24HourClock,
+            onCheckedChange = onToggleUse24HourClock,
+            onRowClick = { onToggleUse24HourClock(!preferences.use24HourClock) },
+        )
+
+        SettingsRow(
+            icon = Icons.Rounded.Code,
+            title = "GitHub Contributions",
+            subtitle = "@${preferences.githubUsername}",
+            onClick = onOpenGitHubSettings,
         )
 
         SettingsRow(

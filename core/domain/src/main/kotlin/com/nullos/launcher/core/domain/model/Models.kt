@@ -31,14 +31,14 @@ enum class ClockStyle(
     val displayName: String,
     val previewSample: String,
 ) {
-    MINIMAL("minimal", "01", "Minimal", "08:48"),
+    MINIMAL("minimal", "01", "Minimal", "8:48"),
     SPLIT_FLAP("split_flap", "02", "Split-Flap", "[08][48]"),
-    DOT_MATRIX("dot_matrix", "03", "Dot Matrix", "08:48"),
+    DOT_MATRIX("dot_matrix", "03", "Dot Matrix", "8:48"),
     EDITORIAL("editorial", "04", "Editorial", "eight 48"),
-    SWISS_TALL("swiss_tall", "05", "Swiss Tall", "08:48"),
-    RADIAL("radial", "06", "Radial", "08:48"),
+    SWISS_TALL("swiss_tall", "05", "Swiss Tall", "8:48"),
+    RADIAL("radial", "06", "Radial", "8:48"),
     SERIF_STACK("serif_stack", "07", "Serif Stack", "08·48"),
-    WEEK_STRIP("week_strip", "08", "Week Strip", "08:48");
+    WEEK_STRIP("week_strip", "08", "Week Strip", "8:48");
 
     companion object {
         fun fromId(id: String?): ClockStyle = entries.firstOrNull { it.id == id } ?: MINIMAL
@@ -80,6 +80,15 @@ data class MediaState(
     }
 }
 
+data class GitHubContributions(
+    val username: String = NullPreferences.DEFAULT_GITHUB_USER,
+    val totalLastYear: Int = 0,
+    val currentStreak: Int = 0,
+    /** Chronological list of contribution levels (0..4) for the latest 18 weeks (126 days). */
+    val recentLevels: List<Int> = emptyList(),
+    val isLoaded: Boolean = false,
+)
+
 data class InlineNotification(
     val key: String,
     val packageName: String,
@@ -88,6 +97,8 @@ data class InlineNotification(
     val text: String,
     val timestampMillis: Long,
     val isSilent: Boolean = false,
+    val isOngoing: Boolean = false,
+    val isClearable: Boolean = true,
     val canReply: Boolean = false,
 )
 
@@ -122,6 +133,11 @@ data class ControlCenterState(
     val soundOn: Boolean = true,
     val focusModeEnabled: Boolean = false,
     val batteryPercent: Int = 87,
+    val isCharging: Boolean = false,
+    val signalBars: Int = 4,
+    val networkTypeLabel: String = "4G",
+    val volteActive: Boolean = true,
+    val hasWeLifeApp: Boolean = false,
 )
 
 data class PermissionState(
@@ -136,6 +152,8 @@ data class NullPreferences(
     val welcomePlayed: Boolean = false,
     val homeQuote: String = DEFAULT_QUOTE,
     val clockStyle: ClockStyle = ClockStyle.MINIMAL,
+    val use24HourClock: Boolean = false,
+    val githubUsername: String = DEFAULT_GITHUB_USER,
     val defaultBrowserPackage: String? = null,
     val unlockRippleEnabled: Boolean = true,
     val showGestureTip: Boolean = false,
@@ -143,6 +161,7 @@ data class NullPreferences(
 ) {
     companion object {
         const val DEFAULT_QUOTE = "Edit your quote here"
+        const val DEFAULT_GITHUB_USER = "ItzEvhyx"
         const val MAX_QUOTE_CHARS = 72
         const val MAX_FAVORITES = 8
         const val WELCOME_SPEED_MULTIPLIER = 1.5f
