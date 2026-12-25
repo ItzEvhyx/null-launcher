@@ -199,6 +199,7 @@ data class NullHomeActions(
     val onOpenNotification: (String) -> Unit,
     val onTriggerNotificationAction: (key: String, actionIndex: Int, replyText: String?) -> Unit,
     val onDismissNotification: (String) -> Unit,
+    val onForceCloseNotification: (key: String, packageName: String) -> Unit,
     val onClearAllNotifications: () -> Unit,
     val controlActions: ControlCenterActions,
     val onGrantNotificationAccess: () -> Unit,
@@ -473,7 +474,13 @@ fun NullHomeScreen(
                             actions.controlActions.onTogglePlayPause()
                         }
                     },
-                    onTapGitHub = actions.onOpenGitHubApp,
+                    onTapGitHub = {
+                        if (state.preferences.githubUsername.isBlank()) {
+                            activeSheet = ActiveSheet.EDIT_GITHUB
+                        } else {
+                            actions.onOpenGitHubApp()
+                        }
+                    },
                     onLongPressGitHub = { activeSheet = ActiveSheet.EDIT_GITHUB },
                 )
 
@@ -905,6 +912,7 @@ private fun NullHomeOverlaysHost(
                 onOpenNotification = actions.onOpenNotification,
                 onTriggerNotificationAction = actions.onTriggerNotificationAction,
                 onDismissNotification = actions.onDismissNotification,
+                onForceCloseNotification = actions.onForceCloseNotification,
                 onClearAllNotifications = actions.onClearAllNotifications,
                 onOpenPermissions = onOpenPermissions,
                 onDismissNotice = actions.onDismissControlNotice,

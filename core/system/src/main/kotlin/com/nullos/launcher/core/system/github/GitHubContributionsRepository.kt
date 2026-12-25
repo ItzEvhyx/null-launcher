@@ -38,7 +38,11 @@ class GitHubContributionsRepository @Inject constructor(
     }
 
     suspend fun refresh(username: String) = withContext(Dispatchers.IO) {
-        val cleanUser = username.trim().removePrefix("@").ifBlank { return@withContext }
+        val cleanUser = username.trim().removePrefix("@")
+        if (cleanUser.isBlank()) {
+            _contributions.value = GitHubContributions()
+            return@withContext
+        }
         val encoded = URLEncoder.encode(cleanUser, "UTF-8")
         val html = runCatching {
             val conn = (URL("https://github.com/users/$encoded/contributions").openConnection() as HttpURLConnection).apply {

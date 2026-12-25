@@ -458,6 +458,7 @@ private fun NullLauncherRoot(
             onOpenNotification = onOpenNotification,
             onTriggerNotificationAction = onTriggerNotificationAction,
             onDismissNotification = viewModel::dismissNotification,
+            onForceCloseNotification = viewModel::forceCloseNotification,
             onClearAllNotifications = viewModel::clearAllNotifications,
             controlActions = ControlCenterActions(
                 onSetBrightness = viewModel::setBrightness,

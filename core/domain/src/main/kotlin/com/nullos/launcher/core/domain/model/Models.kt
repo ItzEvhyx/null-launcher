@@ -200,7 +200,7 @@ data class NullPreferences(
 ) {
     companion object {
         const val DEFAULT_QUOTE = "Edit your quote here"
-        const val DEFAULT_GITHUB_USER = "ItzEvhyx"
+        const val DEFAULT_GITHUB_USER = ""
         const val MAX_QUOTE_CHARS = 72
         const val MAX_FAVORITES = 6
         const val WELCOME_SPEED_MULTIPLIER = 1.5f

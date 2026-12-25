@@ -60,6 +60,8 @@ object NotificationStore {
     private val contentIntentsByKey = mutableMapOf<String, PendingIntent>()
     private val packageByKey = mutableMapOf<String, String>()
     private val actionsByKey = mutableMapOf<String, List<Notification.Action>>()
+    // Tracks ongoing/non-clearable notifications forcefully dismissed via hold-swipe (key -> postTime)
+    private val suppressedPostTimeByKey = mutableMapOf<String, Long>()
 
     @Volatile
     private var serviceRef: WeakReference<NullNotificationListenerService>? = null
@@ -206,6 +208,36 @@ object NotificationStore {
         _notifications.value = _notifications.value.filterNot { it.key == key }
     }
 
+    /**
+     * Force-dismisses ANY notification (including ongoing/non-clearable ones like timers or USB alerts)
+     * when the user hold-swipes it: cancels if clearable, snoozes & suppresses locally if ongoing.
+     */
+    fun forceDismiss(key: String) {
+        val target = _notifications.value.firstOrNull { it.key == key }
+        val postTime = target?.timestampMillis ?: System.currentTimeMillis()
+        synchronized(suppressedPostTimeByKey) {
+            suppressedPostTimeByKey[key] = postTime
+        }
+        val svc = serviceRef?.get()
+        if (target?.isClearable != false) {
+            runCatching { svc?.cancelNotification(key) }
+        } else {
+            runCatching { svc?.snoozeNotification(key, 6L * 60L * 60_000L) }
+        }
+        _notifications.value = _notifications.value.filterNot { it.key == key }
+    }
+
+    internal fun isSuppressed(key: String, postTime: Long): Boolean {
+        synchronized(suppressedPostTimeByKey) {
+            val suppressedAt = suppressedPostTimeByKey[key] ?: return false
+            if (postTime > suppressedAt) {
+                suppressedPostTimeByKey.remove(key)
+                return false
+            }
+            return true
+        }
+    }
+
     fun clearAll() {
         runCatching { serviceRef?.get()?.cancelAllNotifications() }
         _notifications.value = _notifications.value.filter { !it.isClearable }
@@ -298,6 +330,7 @@ class NullNotificationListenerService : NotificationListenerService() {
         val mapped = active
             .filter { sbn ->
                 if (sbn.packageName == packageName) return@filter false
+                if (NotificationStore.isSuppressed(sbn.key, sbn.postTime)) return@filter false
                 val isGroupSummary = (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
                 if (isGroupSummary && sbn.groupKey in groupsWithChildren) return@filter false
                 true

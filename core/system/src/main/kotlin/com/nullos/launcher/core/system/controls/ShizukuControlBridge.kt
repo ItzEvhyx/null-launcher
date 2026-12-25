@@ -94,6 +94,23 @@ class ShizukuControlBridge @Inject constructor(
         return transactShellCommand(serviceName, args)
     }
 
+    /**
+     * Force-stops a user or OEM app cleanly via Android's ActivityManager shell command (<15ms).
+     * Never stops critical system packages or the launcher itself.
+     */
+    fun forceStopPackage(packageName: String): Boolean {
+        if (!isAuthorized()) return false
+        if (packageName.isBlank() ||
+            packageName == "android" ||
+            packageName == "com.android.systemui" ||
+            packageName == "com.android.phone" ||
+            packageName == context.packageName
+        ) {
+            return false
+        }
+        return transactShellCommand("activity", arrayOf("force-stop", packageName))
+    }
+
     private fun transactShellCommand(serviceName: String, args: Array<String>): Boolean {
         return runCatching {
             val rawBinder = SystemServiceHelper.getSystemService(serviceName)

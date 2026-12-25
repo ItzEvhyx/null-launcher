@@ -333,20 +333,37 @@ fun GitHubContributionsWidget(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(1.dp),
             ) {
-                Text(
-                    text = formattedCount,
-                    color = NullColors.PureWhite,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 30.sp,
-                    letterSpacing = (-0.8).sp,
-                )
-                Text(
-                    text = "contributions",
-                    color = NullColors.InkSecondary,
-                    fontFamily = NullFonts.Mono,
-                    fontSize = 10.5.sp,
-                    letterSpacing = 0.8.sp,
-                )
+                if (data.username.isBlank()) {
+                    Text(
+                        text = "GitHub",
+                        color = NullColors.PureWhite,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 22.sp,
+                        letterSpacing = (-0.4).sp,
+                    )
+                    Text(
+                        text = "tap to link username",
+                        color = NullColors.InkSecondary,
+                        fontFamily = NullFonts.Mono,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.6.sp,
+                    )
+                } else {
+                    Text(
+                        text = formattedCount,
+                        color = NullColors.PureWhite,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 30.sp,
+                        letterSpacing = (-0.8).sp,
+                    )
+                    Text(
+                        text = "contributions",
+                        color = NullColors.InkSecondary,
+                        fontFamily = NullFonts.Mono,
+                        fontSize = 10.5.sp,
+                        letterSpacing = 0.8.sp,
+                    )
+                }
             }
         }
     }

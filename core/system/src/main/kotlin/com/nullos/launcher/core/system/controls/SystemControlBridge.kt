@@ -2,6 +2,7 @@ package com.nullos.launcher.core.system.controls
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.app.role.RoleManager
@@ -1118,6 +1119,31 @@ class SystemControlBridge @Inject constructor(
         runCatching { context.startActivity(intent) }.onFailure {
             launchSettingsIntent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
         }
+    }
+
+    /**
+     * Force-closes an app triggered by hold-swiping its notification.
+     * - Tier 1 (Shizuku authorized): true OS-level `am force-stop <pkg>` (kills foreground services & timers too).
+     * - Tier 2 (Standard out-of-the-box on any Android phone): `ActivityManager.killBackgroundProcesses(pkg)`.
+     * Never terminates critical Android OS packages.
+     */
+    fun forceCloseApp(packageName: String): Boolean {
+        if (packageName.isBlank() ||
+            packageName == "android" ||
+            packageName == "com.android.systemui" ||
+            packageName == "com.android.phone" ||
+            packageName == context.packageName
+        ) {
+            return false
+        }
+        if (shizuku.forceStopPackage(packageName)) {
+            return true
+        }
+        return runCatching {
+            val am = context.getSystemService(ActivityManager::class.java)
+            am?.killBackgroundProcesses(packageName)
+            true
+        }.getOrDefault(false)
     }
 
     fun requestOrOpenShizuku() = shizuku.requestOrOpenShizuku()

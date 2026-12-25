@@ -490,6 +490,14 @@ class LauncherViewModel @Inject constructor(
     }
 
     fun dismissNotification(key: String) = NotificationStore.dismiss(key)
+    fun forceCloseNotification(key: String, packageName: String) {
+        NotificationStore.forceDismiss(key)
+        viewModelScope.launch(Dispatchers.IO) {
+            systemControlBridge.forceCloseApp(packageName)
+            delay(250L)
+            NotificationStore.requestRefresh()
+        }
+    }
     fun clearAllNotifications() = NotificationStore.clearAll()
 
     fun setBrightness(fraction: Float) = systemControlBridge.setBrightness(fraction)

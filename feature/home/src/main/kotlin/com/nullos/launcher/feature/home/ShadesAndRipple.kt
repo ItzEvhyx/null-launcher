@@ -31,6 +31,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -83,6 +84,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SettingsRemote
@@ -132,6 +134,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -269,6 +272,7 @@ fun SystemShadeOverlay(
     onOpenNotification: (String) -> Unit,
     onTriggerNotificationAction: (key: String, actionIndex: Int, replyText: String?) -> Unit,
     onDismissNotification: (String) -> Unit,
+    onForceCloseNotification: (key: String, packageName: String) -> Unit,
     onClearAllNotifications: () -> Unit,
     onOpenPermissions: () -> Unit,
     onDismissNotice: () -> Unit,
@@ -282,6 +286,7 @@ fun SystemShadeOverlay(
     )
     val coroutineScope = rememberCoroutineScope()
     var showMobileDataPopup by remember { mutableStateOf(false) }
+    var isForceCloseDragging by remember { mutableStateOf(false) }
 
     LaunchedEffect(pagerState.currentPage) {
         val next = if (pagerState.currentPage == 0) ShadeMode.NOTIFICATIONS else ShadeMode.CONTROL_CENTER
@@ -358,6 +363,7 @@ fun SystemShadeOverlay(
 
             HorizontalPager(
                 state = pagerState,
+                userScrollEnabled = !isForceCloseDragging,
                 modifier = Modifier.weight(1f),
                 pageSpacing = 22.dp,
             ) { page ->
@@ -386,6 +392,8 @@ fun SystemShadeOverlay(
                             },
                             onTriggerAction = onTriggerNotificationAction,
                             onDismissOne = onDismissNotification,
+                            onForceCloseOne = onForceCloseNotification,
+                            onForceCloseDraggingChanged = { isForceCloseDragging = it },
                             onClearAll = onClearAllNotifications,
                             onOpenPermissions = onOpenPermissions,
                             onDismissShade = onDismissShade,
@@ -584,6 +592,8 @@ private fun NotificationShadeContent(
     onOpenNotification: (String) -> Unit,
     onTriggerAction: (key: String, actionIndex: Int, replyText: String?) -> Unit,
     onDismissOne: (String) -> Unit,
+    onForceCloseOne: (key: String, packageName: String) -> Unit,
+    onForceCloseDraggingChanged: (Boolean) -> Unit,
     onClearAll: () -> Unit,
     onOpenPermissions: () -> Unit,
     onDismissShade: () -> Unit,
@@ -646,6 +656,8 @@ private fun NotificationShadeContent(
                         onOpen = { onOpenNotification(item.key) },
                         onTriggerAction = { actionIdx, reply -> onTriggerAction(item.key, actionIdx, reply) },
                         onDismiss = { onDismissOne(item.key) },
+                        onForceClose = { onForceCloseOne(item.key, item.packageName) },
+                        onForceCloseDraggingChanged = onForceCloseDraggingChanged,
                         isSilentCard = false,
                         modifier = Modifier.animateItem(
                             fadeInSpec = tween(180),
@@ -724,6 +736,8 @@ private fun NotificationShadeContent(
                                 onOpen = { onOpenNotification(item.key) },
                                 onTriggerAction = { actionIdx, reply -> onTriggerAction(item.key, actionIdx, reply) },
                                 onDismiss = { onDismissOne(item.key) },
+                                onForceClose = { onForceCloseOne(item.key, item.packageName) },
+                                onForceCloseDraggingChanged = onForceCloseDraggingChanged,
                                 isSilentCard = true,
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = tween(180),
@@ -769,10 +783,13 @@ private fun NotificationCardItem(
     onOpen: () -> Unit,
     onTriggerAction: (actionIndex: Int, replyText: String?) -> Unit,
     onDismiss: () -> Unit,
+    onForceClose: () -> Unit,
+    onForceCloseDraggingChanged: (Boolean) -> Unit,
     isSilentCard: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
+    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     var pkgIcon by remember(item.packageName) { mutableStateOf(getCachedPackageIcon(item.packageName)) }
     if (pkgIcon == null) {
@@ -780,6 +797,15 @@ private fun NotificationCardItem(
     }
 
     val swipeOffsetX = remember(item.key) { Animatable(0f) }
+    var isForceCloseArmed by remember(item.key) { mutableStateOf(false) }
+    var forceCloseThresholdHit by remember(item.key) { mutableStateOf(false) }
+    val forceCloseThresholdPx = with(density) { 100.dp.toPx() }
+    val armedScaleState = animateFloatAsState(
+        targetValue = if (isForceCloseArmed) 1.02f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 520f),
+        label = "notifForceScale",
+    )
+
     var expanded by remember(item.key) { mutableStateOf(false) }
     var activeReplyActionIdx by remember(item.key) { mutableStateOf<Int?>(null) }
     var replyDraft by remember(item.key) { mutableStateOf("") }
@@ -811,15 +837,34 @@ private fun NotificationCardItem(
             .fillMaxWidth()
             .graphicsLayer {
                 translationX = swipeOffsetX.value
-                alpha = (1f - (abs(swipeOffsetX.value) / 420f)).coerceIn(0.25f, 1f)
+                val s = armedScaleState.value
+                scaleX = s
+                scaleY = s
+                alpha = (1f - (abs(swipeOffsetX.value) / 460f)).coerceIn(0.22f, 1f)
             }
             .clip(cardShape)
-            .background(if (isSilentCard) Color(0xB4121214) else GlassCardBg)
+            .background(
+                when {
+                    isForceCloseArmed && forceCloseThresholdHit -> Color(0xDC222226)
+                    isForceCloseArmed -> Color(0xD418181B)
+                    isSilentCard -> Color(0xB4121214)
+                    else -> GlassCardBg
+                }
+            )
             .border(
-                width = 1.dp,
-                brush = if (isSilentCard) {
-                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.08f)))
-                } else GlassBorderBrush,
+                width = if (isForceCloseArmed) 1.4.dp else 1.dp,
+                brush = when {
+                    isForceCloseArmed && forceCloseThresholdHit -> Brush.verticalGradient(
+                        listOf(NullColors.PureWhite, Color.White.copy(alpha = 0.55f))
+                    )
+                    isForceCloseArmed -> Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.65f), Color.White.copy(alpha = 0.25f))
+                    )
+                    isSilentCard -> Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.08f))
+                    )
+                    else -> GlassBorderBrush
+                },
                 shape = cardShape,
             )
             .animateContentSize(
@@ -828,14 +873,92 @@ private fun NotificationCardItem(
                     stiffness = 430f,
                 ),
             )
+            // Hold & swipe horizontally on ANY notification (including ongoing/non-clearable) to force-close notif + app!
+            // Holding and releasing without dragging preserves hold-to-expand seamlessly.
+            .pointerInput(item.key) {
+                var totalAbsDragX = 0f
+                detectDragGesturesAfterLongPress(
+                    onDragStart = {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        isForceCloseArmed = true
+                        forceCloseThresholdHit = false
+                        totalAbsDragX = 0f
+                        onForceCloseDraggingChanged(true)
+                    },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        totalAbsDragX += abs(dragAmount.x)
+                        val nextX = swipeOffsetX.value + dragAmount.x
+                        scope.launch { swipeOffsetX.snapTo(nextX) }
+                        val hit = abs(nextX) >= forceCloseThresholdPx
+                        if (hit && !forceCloseThresholdHit) {
+                            forceCloseThresholdHit = true
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        } else if (!hit && forceCloseThresholdHit) {
+                            forceCloseThresholdHit = false
+                        }
+                    },
+                    onDragEnd = {
+                        val finalX = swipeOffsetX.value
+                        val triggeredForceClose = abs(finalX) >= forceCloseThresholdPx
+                        val wasTapHoldExpand = totalAbsDragX < 28f
+                        isForceCloseArmed = false
+                        forceCloseThresholdHit = false
+                        onForceCloseDraggingChanged(false)
+                        if (triggeredForceClose) {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            scope.launch {
+                                val exitTarget = if (finalX >= 0f) 1150f else -1150f
+                                swipeOffsetX.animateTo(exitTarget, tween(130))
+                                onForceClose()
+                            }
+                        } else {
+                            if (wasTapHoldExpand) {
+                                expanded = !expanded
+                                if (!expanded) activeReplyActionIdx = null
+                            }
+                            scope.launch {
+                                swipeOffsetX.animateTo(
+                                    0f,
+                                    spring(dampingRatio = 0.78f, stiffness = 520f),
+                                )
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        isForceCloseArmed = false
+                        forceCloseThresholdHit = false
+                        onForceCloseDraggingChanged(false)
+                        scope.launch {
+                            swipeOffsetX.animateTo(
+                                0f,
+                                spring(dampingRatio = 0.78f, stiffness = 520f),
+                            )
+                        }
+                    },
+                )
+            }
+            // Quick horizontal swipe (without holding) dismisses clearable notifications normally
             .then(
                 if (item.isClearable) {
-                    Modifier.pointerInput(item.key) {
+                    Modifier.pointerInput(item.key, "quickSwipe") {
                         detectHorizontalDragGestures(
                             onDragEnd = {
-                                if (abs(swipeOffsetX.value) > 150f) {
-                                    onDismiss()
-                                } else {
+                                if (!isForceCloseArmed) {
+                                    if (abs(swipeOffsetX.value) > 150f) {
+                                        onDismiss()
+                                    } else {
+                                        scope.launch {
+                                            swipeOffsetX.animateTo(
+                                                0f,
+                                                spring(dampingRatio = 0.78f, stiffness = 520f),
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                if (!isForceCloseArmed) {
                                     scope.launch {
                                         swipeOffsetX.animateTo(
                                             0f,
@@ -844,32 +967,50 @@ private fun NotificationCardItem(
                                     }
                                 }
                             },
-                            onDragCancel = {
-                                scope.launch {
-                                    swipeOffsetX.animateTo(
-                                        0f,
-                                        spring(dampingRatio = 0.78f, stiffness = 520f),
-                                    )
-                                }
-                            },
                             onHorizontalDrag = { _, drag ->
-                                scope.launch { swipeOffsetX.snapTo(swipeOffsetX.value + drag) }
+                                if (!isForceCloseArmed) {
+                                    scope.launch { swipeOffsetX.snapTo(swipeOffsetX.value + drag) }
+                                }
                             },
                         )
                     }
                 } else Modifier
             )
-            .combinedClickable(
-                onClick = onOpen,
-                onLongClick = {
-                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    expanded = !expanded
-                    if (!expanded) activeReplyActionIdx = null
-                },
-            )
+            .clickable(onClick = onOpen)
             .padding(horizontal = 14.dp, vertical = 13.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // Live monochrome hold-swipe force-close cue banner
+        if (isForceCloseArmed) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (forceCloseThresholdHit) NullColors.PureWhite else Color.White.copy(alpha = 0.14f))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PowerSettingsNew,
+                    contentDescription = null,
+                    tint = if (forceCloseThresholdHit) NullColors.PureBlack else NullColors.PureWhite,
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = if (forceCloseThresholdHit) {
+                        "Release to force close ${item.appName}"
+                    } else {
+                        "Slide to force close ${item.appName}"
+                    },
+                    color = if (forceCloseThresholdHit) NullColors.PureBlack else NullColors.PureWhite,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         // Main Horizontal Row: Sender Avatar / App Badge on Left · Context & Smooth Expanding Body on Right
         Row(
             modifier = Modifier.fillMaxWidth(),
