@@ -1,0 +1,277 @@
+package com.nullos.launcher
+
+import android.content.Intent
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.nullos.launcher.core.data.prefs.NullPreferencesRepository
+import com.nullos.launcher.core.domain.model.AlphabetIndex
+import com.nullos.launcher.core.domain.model.AppEntry
+import com.nullos.launcher.core.domain.model.AppShortcutItem
+import com.nullos.launcher.core.domain.model.BrowserApp
+import com.nullos.launcher.core.domain.model.ClockStyle
+import com.nullos.launcher.core.domain.model.ComponentKey
+import com.nullos.launcher.core.domain.model.ControlCenterState
+import com.nullos.launcher.core.domain.model.InlineNotification
+import com.nullos.launcher.core.domain.model.MediaState
+import com.nullos.launcher.core.domain.model.NullPreferences
+import com.nullos.launcher.core.domain.model.PermissionState
+import com.nullos.launcher.core.domain.model.WeatherSnapshot
+import com.nullos.launcher.core.domain.usecase.BuildAlphabetIndexUseCase
+import com.nullos.launcher.core.system.apps.AppCatalogRepository
+import com.nullos.launcher.core.system.apps.LauncherAppsBridge
+import com.nullos.launcher.core.system.browser.BrowserResolver
+import com.nullos.launcher.core.system.controls.SystemControlBridge
+import com.nullos.launcher.core.system.media.MediaSessionBridge
+import com.nullos.launcher.core.system.notifications.NotificationStore
+import com.nullos.launcher.core.system.weather.WeatherRepository
+import com.nullos.launcher.feature.home.ActiveSheet
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+enum class LauncherRoute {
+    LOADING,
+    DEFAULT_HOME,
+    WELCOME,
+    PICK_FAVORITES,
+    HOME,
+    SETTINGS,
+}
+
+@HiltViewModel
+class LauncherViewModel @Inject constructor(
+    private val preferencesRepository: NullPreferencesRepository,
+    private val appCatalogRepository: AppCatalogRepository,
+    private val launcherAppsBridge: LauncherAppsBridge,
+    private val mediaSessionBridge: MediaSessionBridge,
+    private val browserResolver: BrowserResolver,
+    private val systemControlBridge: SystemControlBridge,
+    private val weatherRepository: WeatherRepository,
+) : ViewModel() {
+
+    private val buildAlphabetIndex = BuildAlphabetIndexUseCase()
+
+    val preferences: StateFlow<NullPreferences?> = preferencesRepository.preferences
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val allApps: StateFlow<List<AppEntry>> = appCatalogRepository.allApps
+
+    val favorites: StateFlow<List<AppEntry>> = allApps
+        .map { apps ->
+            apps.filter { it.isFavorite && !it.isHidden }
+                .sortedBy { it.favoriteRank }
+                .take(NullPreferences.MAX_FAVORITES)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val hiddenApps: StateFlow<List<AppEntry>> = allApps
+        .map { apps -> apps.filter { it.isHidden } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val alphabetIndex: StateFlow<AlphabetIndex> = allApps
+        .map { apps -> buildAlphabetIndex(apps.filter { !it.isHidden }) }
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            AlphabetIndex(emptyList(), emptyList(), emptyList()),
+        )
+
+    val weather: StateFlow<WeatherSnapshot> = weatherRepository.weather
+    val mediaState: StateFlow<MediaState> = mediaSessionBridge.mediaState
+    val albumArt: StateFlow<ImageBitmap?> = mediaSessionBridge.albumArt
+    val notifications: StateFlow<List<InlineNotification>> = NotificationStore.notifications
+    val controlState: StateFlow<ControlCenterState> = systemControlBridge.controlState
+
+    private val _permissionState = MutableStateFlow(systemControlBridge.getPermissionState())
+    val permissionState: StateFlow<PermissionState> = _permissionState.asStateFlow()
+
+    private val _browsers = MutableStateFlow<List<BrowserApp>>(emptyList())
+    val browsers: StateFlow<List<BrowserApp>> = _browsers.asStateFlow()
+
+    private val _routeOverride = MutableStateFlow<LauncherRoute?>(null)
+    val routeOverride: StateFlow<LauncherRoute?> = _routeOverride.asStateFlow()
+
+    private val _skippedDefaultHome = MutableStateFlow(false)
+    val skippedDefaultHome: StateFlow<Boolean> = _skippedDefaultHome.asStateFlow()
+
+    private val _unlockRippleNonce = MutableStateFlow(0)
+    val unlockRippleNonce: StateFlow<Int> = _unlockRippleNonce.asStateFlow()
+
+    private val _externalSheetRequest = MutableStateFlow(ActiveSheet.NONE)
+    val externalSheetRequest: StateFlow<ActiveSheet> = _externalSheetRequest.asStateFlow()
+
+    init {
+        refreshSystemState()
+    }
+
+    fun onHostResumed() {
+        refreshSystemState()
+    }
+
+    fun onHomeIntentReceived() {
+        val prefs = preferences.value
+        if (prefs?.onboardingCompleted == true) {
+            _routeOverride.value = null
+        }
+    }
+
+    fun refreshSystemState() {
+        _permissionState.value = systemControlBridge.getPermissionState()
+        _browsers.value = browserResolver.getInstalledBrowsers()
+        systemControlBridge.refreshState()
+        mediaSessionBridge.refreshActiveSession()
+        viewModelScope.launch {
+            weatherRepository.refreshIfPermitted()
+        }
+    }
+
+    fun createDefaultHomeIntent(): Intent = systemControlBridge.createDefaultHomeIntent()
+
+    fun continueFromDefaultHome() {
+        _skippedDefaultHome.value = true
+    }
+
+    fun onWelcomeFinished() {
+        val wasOverride = _routeOverride.value == LauncherRoute.WELCOME
+        _routeOverride.value = null
+        if (!wasOverride) {
+            viewModelScope.launch { preferencesRepository.markWelcomePlayed() }
+        }
+    }
+
+    fun saveFavoritesAndEnterHome(selectedKeys: List<ComponentKey>) {
+        viewModelScope.launch {
+            appCatalogRepository.setFavorites(selectedKeys)
+            preferencesRepository.completeOnboarding()
+            _routeOverride.value = null
+        }
+    }
+
+    fun skipFavoritesAndEnterHome() {
+        viewModelScope.launch {
+            preferencesRepository.completeOnboarding()
+            _routeOverride.value = null
+        }
+    }
+
+    fun openSettings() {
+        _routeOverride.value = LauncherRoute.SETTINGS
+    }
+
+    fun closeOverrideToHome() {
+        _routeOverride.value = null
+    }
+
+    fun openEditFavoritesFromSettings() {
+        _routeOverride.value = LauncherRoute.PICK_FAVORITES
+    }
+
+    fun replayWelcomeFromSettings() {
+        _routeOverride.value = LauncherRoute.WELCOME
+    }
+
+    fun openHomeSheetFromSettings(sheet: ActiveSheet) {
+        _routeOverride.value = null
+        _externalSheetRequest.value = sheet
+    }
+
+    fun clearExternalSheetRequest() {
+        _externalSheetRequest.value = ActiveSheet.NONE
+    }
+
+    fun triggerUnlockRipple() {
+        _unlockRippleNonce.update { it + 1 }
+    }
+
+    fun previewUnlockRippleFromSettings() {
+        _routeOverride.value = null
+        _unlockRippleNonce.update { it + 1 }
+    }
+
+    suspend fun loadIcon(key: ComponentKey): ImageBitmap? = launcherAppsBridge.loadIcon(key)
+    suspend fun loadPackageIcon(packageName: String): ImageBitmap? = launcherAppsBridge.loadPackageIcon(packageName)
+    fun getShortcuts(key: ComponentKey): List<AppShortcutItem> = launcherAppsBridge.getAppShortcuts(key)
+
+    fun launchApp(key: ComponentKey) {
+        if (launcherAppsBridge.launchApp(key)) {
+            viewModelScope.launch { appCatalogRepository.recordLaunch(key) }
+        }
+    }
+
+    fun launchShortcut(shortcut: AppShortcutItem) = launcherAppsBridge.launchShortcut(shortcut)
+
+    fun unpinFavorite(key: ComponentKey) {
+        viewModelScope.launch { appCatalogRepository.toggleFavorite(key) }
+    }
+
+    fun moveFavorite(key: ComponentKey, delta: Int) {
+        viewModelScope.launch { appCatalogRepository.moveFavorite(key, delta) }
+    }
+
+    fun unhideApp(key: ComponentKey) {
+        viewModelScope.launch { appCatalogRepository.toggleHidden(key) }
+    }
+
+    fun openAppInfo(key: ComponentKey) = launcherAppsBridge.openAppInfo(key)
+    fun uninstallApp(key: ComponentKey) = launcherAppsBridge.requestUninstall(key)
+
+    fun saveQuote(raw: String) {
+        viewModelScope.launch { preferencesRepository.setHomeQuote(raw) }
+    }
+
+    fun resetQuote() {
+        viewModelScope.launch { preferencesRepository.resetHomeQuote() }
+    }
+
+    fun selectClockStyle(style: ClockStyle) {
+        viewModelScope.launch { preferencesRepository.setClockStyle(style) }
+    }
+
+    fun setUnlockRippleEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setUnlockRippleEnabled(enabled) }
+    }
+
+    fun dismissGestureTip() {
+        viewModelScope.launch { preferencesRepository.dismissGestureTip() }
+    }
+
+    fun performWebSearch(query: String, browserPackage: String?, saveAlways: Boolean) {
+        viewModelScope.launch {
+            if (saveAlways) {
+                preferencesRepository.setDefaultBrowser(browserPackage)
+            }
+        }
+        if (query.isNotBlank()) {
+            browserResolver.openWebSearch(query, browserPackage)
+        }
+    }
+
+    fun dismissNotification(key: String) = NotificationStore.dismiss(key)
+    fun clearAllNotifications() = NotificationStore.clearAll()
+
+    fun setBrightness(fraction: Float) = systemControlBridge.setBrightness(fraction)
+    fun setVolume(fraction: Float) = systemControlBridge.setMediaVolume(fraction)
+    fun toggleFlashlight() = systemControlBridge.toggleFlashlight()
+    fun toggleDnd() = systemControlBridge.toggleDnd()
+    fun toggleSound() = systemControlBridge.toggleSoundMode()
+    fun toggleFocus() = systemControlBridge.toggleFocusMode()
+    fun openWifi() = systemControlBridge.openWifiPanel()
+    fun openBluetooth() = systemControlBridge.openBluetoothSettings()
+    fun openBattery() = systemControlBridge.openBatterySettings()
+    fun openCast() = systemControlBridge.openCastSettings()
+    fun openLocationSettings() = systemControlBridge.openLocationSettings()
+    fun openNotificationListenerSettings() = systemControlBridge.openNotificationListenerSettings()
+    fun openWriteSettingsPermission() = systemControlBridge.openWriteSettingsPermission()
+
+    fun togglePlayPause() = mediaSessionBridge.togglePlayPause()
+    fun skipPrev() = mediaSessionBridge.skipPrevious()
+    fun skipNext() = mediaSessionBridge.skipNext()
+}

@@ -1,0 +1,664 @@
+package com.nullos.launcher.feature.onboarding
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.nullos.launcher.core.designsystem.brand.OfficialNullSigil
+import com.nullos.launcher.core.designsystem.brand.SplitVoidWordmark
+import com.nullos.launcher.core.designsystem.component.MonochromeCircleAppIcon
+import com.nullos.launcher.core.designsystem.component.NullPrimaryPillButton
+import com.nullos.launcher.core.designsystem.component.NullSecondaryPillButton
+import com.nullos.launcher.core.designsystem.theme.NullColors
+import com.nullos.launcher.core.designsystem.theme.NullFonts
+import com.nullos.launcher.core.designsystem.theme.NullRadii
+import com.nullos.launcher.core.domain.model.AppEntry
+import com.nullos.launcher.core.domain.model.ComponentKey
+import com.nullos.launcher.core.domain.model.NullPreferences
+import com.nullos.launcher.core.domain.usecase.BuildAlphabetIndexUseCase
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * UX-01 · Install & Set Null as Default Home (Flush Mobile Bottom Card Sheet).
+ */
+@Composable
+fun DefaultHomeStepScreen(
+    isAlreadyDefault: Boolean,
+    onRequestDefaultHome: () -> Unit,
+    onContinue: () -> Unit,
+) {
+    LaunchedEffect(isAlreadyDefault) {
+        if (isAlreadyDefault) {
+            delay(250)
+            onContinue()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NullColors.Obsidian950),
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 110.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            OfficialNullSigil(size = 78.dp)
+            SplitVoidWordmark(height = 58.dp)
+            Text(
+                text = "Set Null as your Home app to begin",
+                color = NullColors.InkSecondary,
+                fontSize = 14.sp,
+            )
+        }
+
+        // Flush bottom card sheet
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = NullRadii.sheetTop, topEnd = NullRadii.sheetTop))
+                .background(NullColors.SheetSurface)
+                .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(topStart = NullRadii.sheetTop, topEnd = NullRadii.sheetTop))
+                .navigationBarsPadding()
+                .padding(horizontal = 22.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(42.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.28f))
+            )
+            Text(
+                text = "Select a Home app",
+                color = NullColors.PureWhite,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.55f), RoundedCornerShape(14.dp))
+                    .clickable(onClick = onRequestDefaultHome)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(NullColors.PureBlack)
+                        .border(1.dp, NullColors.BorderGlassStrong, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    OfficialNullSigil(size = 26.dp)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(text = "Null", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 15.5.sp)
+                    Text(text = "Minimal monochrome launcher", color = NullColors.InkSecondary, fontSize = 12.sp)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                NullSecondaryPillButton(
+                    text = "Later",
+                    onClick = onContinue,
+                    modifier = Modifier.weight(1f),
+                )
+                NullPrimaryPillButton(
+                    text = "Set Default",
+                    onClick = onRequestDefaultHome,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * UX-02 · Locked Welcome Cinema — "08 · Still Breath Aperture" at 1.5x speed (~2.4s).
+ */
+@Composable
+fun StillBreathWelcomeScreen(
+    onFinished: () -> Unit,
+) {
+    val speed = NullPreferences.WELCOME_SPEED_MULTIPLIER // 1.5f
+    val easing = remember { CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+
+    val breathProgress = remember { Animatable(0f) }
+    val sigilAlpha = remember { Animatable(0f) }
+    val sigilScale = remember { Animatable(0.90f) }
+    val wordmarkAlpha = remember { Animatable(0f) }
+    val wordmarkScale = remember { Animatable(0.94f) }
+    val copyAlpha = remember { Animatable(0f) }
+    val copyShiftY = remember { Animatable(12f) }
+    val progressBar = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        launch {
+            breathProgress.animateTo(1f, tween((2400 / speed).toInt(), easing = easing))
+        }
+        launch {
+            delay((120 / speed).toLong())
+            launch { sigilAlpha.animateTo(1f, tween((1050 / speed).toInt(), easing = easing)) }
+            sigilScale.animateTo(1f, tween((1100 / speed).toInt(), easing = easing))
+        }
+        launch {
+            delay((780 / speed).toLong())
+            launch { wordmarkAlpha.animateTo(1f, tween((950 / speed).toInt(), easing = easing)) }
+            wordmarkScale.animateTo(1f, tween((950 / speed).toInt(), easing = easing))
+        }
+        launch {
+            delay((1350 / speed).toLong())
+            launch { copyAlpha.animateTo(1f, tween((850 / speed).toInt(), easing = easing)) }
+            copyShiftY.animateTo(0f, tween((850 / speed).toInt(), easing = easing))
+        }
+        launch {
+            delay((500 / speed).toLong())
+            progressBar.animateTo(1f, tween((2600 / speed).toInt(), easing = LinearEasing))
+            delay(350)
+            onFinished()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NullColors.Obsidian950)
+            .clickable(onClick = onFinished),
+    ) {
+        // Still Breath radial monochrome aperture
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val p = breathProgress.value
+            val radius = (size.minDimension * 0.24f) + (size.minDimension * 0.42f * p)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.13f * p),
+                        Color.White.copy(alpha = 0.04f * p),
+                        Color.Transparent,
+                    ),
+                    center = Offset(size.width / 2f, size.height * 0.42f),
+                    radius = radius.coerceAtLeast(1f),
+                ),
+                center = Offset(size.width / 2f, size.height * 0.42f),
+                radius = radius.coerceAtLeast(1f),
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            OfficialNullSigil(
+                size = 104.dp,
+                modifier = Modifier.graphicsLayer {
+                    alpha = sigilAlpha.value
+                    scaleX = sigilScale.value
+                    scaleY = sigilScale.value
+                },
+            )
+            SplitVoidWordmark(
+                height = 74.dp,
+                modifier = Modifier.graphicsLayer {
+                    alpha = wordmarkAlpha.value
+                    scaleX = wordmarkScale.value
+                    scaleY = wordmarkScale.value
+                },
+            )
+            Box(
+                modifier = Modifier
+                    .width(42.dp)
+                    .height(1.5.dp)
+                    .graphicsLayer {
+                        alpha = copyAlpha.value
+                        scaleX = copyAlpha.value
+                    }
+                    .background(Color.White.copy(alpha = 0.42f))
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.graphicsLayer {
+                    alpha = copyAlpha.value
+                    translationY = copyShiftY.value
+                },
+            ) {
+                Text(
+                    text = "Null - Launcher,",
+                    color = NullColors.PureWhite.copy(alpha = 0.94f),
+                    fontFamily = NullFonts.Mono,
+                    fontSize = 13.sp,
+                    letterSpacing = 1.6.sp,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = "less colors and distraction\nfor your phone.",
+                    color = NullColors.InkPrimary.copy(alpha = 0.86f),
+                    fontWeight = FontWeight.Light,
+                    fontSize = 21.sp,
+                    lineHeight = 30.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 36.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(136.dp)
+                    .height(2.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.14f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progressBar.value)
+                        .fillMaxHeight()
+                        .background(NullColors.PureWhite)
+                )
+            }
+            NullSecondaryPillButton(text = "Continue  →", onClick = onFinished)
+        }
+    }
+}
+
+/**
+ * UX-03 · Pick Favorites (Alphabetical Checklist · Max 8 · Scaled-Up 34dp Circular Monochrome App Logos).
+ */
+@Composable
+fun PickFavoritesScreen(
+    allApps: List<AppEntry>,
+    initialSelectedKeys: List<ComponentKey>,
+    loadIcon: suspend (ComponentKey) -> ImageBitmap?,
+    onConfirmSelection: (List<ComponentKey>) -> Unit,
+    onSkip: () -> Unit,
+) {
+    val selected = remember {
+        mutableStateListOf<ComponentKey>().apply {
+            addAll(initialSelectedKeys.take(NullPreferences.MAX_FAVORITES))
+        }
+    }
+    var filterQuery by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
+
+    val filtered = remember(allApps, filterQuery) {
+        val q = filterQuery.trim().lowercase()
+        val base = allApps.filter { !it.isHidden }
+        if (q.isEmpty()) base else base.filter { it.displayLabel.lowercase().contains(q) }
+    }
+    val alphabetIndex = remember(filtered) { BuildAlphabetIndexUseCase()(filtered) }
+
+    // Build flat display rows with section headers + index map for right-edge A-Z quick jump
+    val sectionPositions = remember(alphabetIndex) {
+        val map = mutableMapOf<Char, Int>()
+        var idx = 0
+        alphabetIndex.buckets.forEach { b ->
+            map[b.letter] = idx
+            idx += 1 + b.apps.size
+        }
+        map
+    }
+
+    val flatRows = remember(alphabetIndex) {
+        buildList<Any> {
+            alphabetIndex.buckets.forEach { bucket ->
+                add(bucket.letter)
+                addAll(bucket.apps)
+            }
+        }
+    }
+
+    val appByKey = remember(allApps) { allApps.associateBy { it.key.stableId } }
+    val atCap = selected.size >= NullPreferences.MAX_FAVORITES
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(NullColors.Obsidian900),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+        ) {
+            // Sticky Header
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(NullColors.PureWhite)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = "${selected.size} / ${NullPreferences.MAX_FAVORITES} SELECTED",
+                            color = NullColors.PureBlack,
+                            fontFamily = NullFonts.Mono,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 10.5.sp,
+                            letterSpacing = 0.8.sp,
+                        )
+                    }
+                    Text(
+                        text = "Skip for now",
+                        color = NullColors.InkTertiary,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 13.5.sp,
+                        modifier = Modifier
+                            .clickable(onClick = onSkip)
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
+                    )
+                }
+
+                Text(
+                    text = "Pick your daily essentials",
+                    color = NullColors.PureWhite,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 24.sp,
+                )
+                Text(
+                    text = if (atCap) {
+                        "8 of 8 selected — tap any checked app to swap."
+                    } else {
+                        "Select up to 8 apps for Home. Everything else stays one thumb-slide away."
+                    },
+                    color = NullColors.InkSecondary,
+                    fontSize = 13.sp,
+                )
+
+                // Inline Search Filter
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.06f))
+                        .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = NullColors.InkTertiary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    BasicTextField(
+                        value = filterQuery,
+                        onValueChange = { filterQuery = it },
+                        singleLine = true,
+                        cursorBrush = SolidColor(NullColors.PureWhite),
+                        textStyle = TextStyle(color = NullColors.PureWhite, fontSize = 14.sp),
+                        decorationBox = { inner ->
+                            if (filterQuery.isEmpty()) {
+                                Text(
+                                    text = "Filter ${allApps.size} installed apps...",
+                                    color = NullColors.InkTertiary,
+                                    fontSize = 14.sp,
+                                )
+                            }
+                            inner()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
+            // Main Checklist + Right-Edge A-Z Quick Jump Rail
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(start = 22.dp, end = 40.dp, top = 4.dp, bottom = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    items(
+                        items = flatRows,
+                        key = { item -> if (item is Char) "sec_$item" else (item as AppEntry).key.stableId },
+                    ) { row ->
+                        if (row is Char) {
+                            Text(
+                                text = row.toString(),
+                                color = NullColors.InkTertiary,
+                                fontFamily = NullFonts.Mono,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 4.dp),
+                            )
+                        } else {
+                            val app = row as AppEntry
+                            val isChecked = selected.any { it.stableId == app.key.stableId }
+                            val disabled = atCap && !isChecked
+                            var iconBmp by remember(app.key.stableId) { mutableStateOf<ImageBitmap?>(null) }
+                            LaunchedEffect(app.key.stableId) {
+                                iconBmp = loadIcon(app.key)
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (isChecked) Color.White.copy(alpha = 0.09f) else Color.Transparent)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isChecked) NullColors.BorderGlassStrong else Color.Transparent,
+                                        shape = RoundedCornerShape(14.dp),
+                                    )
+                                    .clickable(enabled = !disabled) {
+                                        if (isChecked) {
+                                            selected.removeAll { it.stableId == app.key.stableId }
+                                        } else if (selected.size < NullPreferences.MAX_FAVORITES) {
+                                            selected.add(app.key)
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                                    .graphicsLayer { alpha = if (disabled) 0.40f else 1f },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    MonochromeCircleAppIcon(
+                                        bitmap = iconBmp,
+                                        fallbackLetter = app.displayLabel,
+                                        size = 34.dp,
+                                    )
+                                    Text(
+                                        text = app.displayLabel,
+                                        color = if (isChecked) NullColors.PureWhite else NullColors.InkSecondary,
+                                        fontWeight = if (isChecked) FontWeight.Medium else FontWeight.Normal,
+                                        fontSize = 16.5.sp,
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isChecked) NullColors.PureWhite else Color.Transparent)
+                                        .border(
+                                            width = 1.6.dp,
+                                            color = if (isChecked) NullColors.PureWhite else Color.White.copy(alpha = 0.30f),
+                                            shape = CircleShape,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isChecked) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = NullColors.PureBlack,
+                                            modifier = Modifier.size(15.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Right-edge mini A-Z jump rail
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    alphabetIndex.letters.take(18).forEach { letter ->
+                        Text(
+                            text = letter.toString(),
+                            color = NullColors.InkTertiary,
+                            fontFamily = NullFonts.Mono,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .clickable {
+                                    sectionPositions[letter]?.let { idx ->
+                                        coroutineScope.launch { listState.scrollToItem(idx) }
+                                    }
+                                }
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+
+            // Sticky Selected Preview Tray + Primary CTA
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(NullColors.Obsidian950.copy(alpha = 0.98f))
+                    .border(1.dp, NullColors.BorderGlass)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    selected.forEach { key ->
+                        val entry = appByKey[key.stableId]
+                        var bmp by remember(key.stableId) { mutableStateOf<ImageBitmap?>(null) }
+                        LaunchedEffect(key.stableId) { bmp = loadIcon(key) }
+                        MonochromeCircleAppIcon(
+                            bitmap = bmp,
+                            fallbackLetter = entry?.displayLabel ?: "?",
+                            size = 26.dp,
+                            modifier = Modifier.clickable {
+                                selected.removeAll { it.stableId == key.stableId }
+                            },
+                        )
+                    }
+                    val remaining = NullPreferences.MAX_FAVORITES - selected.size
+                    Text(
+                        text = if (remaining > 0) "+ $remaining left" else "Full (8 / 8)",
+                        color = NullColors.InkTertiary,
+                        fontFamily = NullFonts.Mono,
+                        fontSize = 11.sp,
+                    )
+                }
+
+                NullPrimaryPillButton(
+                    text = "Enter Null  (${selected.size} / ${NullPreferences.MAX_FAVORITES})",
+                    onClick = { onConfirmSelection(selected.toList()) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}

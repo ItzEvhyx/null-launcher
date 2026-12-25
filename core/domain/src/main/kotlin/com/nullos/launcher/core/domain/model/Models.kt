@@ -1,0 +1,162 @@
+package com.nullos.launcher.core.domain.model
+
+data class ComponentKey(
+    val packageName: String,
+    val className: String,
+    val userSerialNumber: Long = 0L,
+) {
+    val stableId: String get() = "$packageName/$className#$userSerialNumber"
+}
+
+data class AppEntry(
+    val key: ComponentKey,
+    val label: String,
+    val customLabel: String? = null,
+    val isFavorite: Boolean = false,
+    val favoriteRank: Int = Int.MAX_VALUE,
+    val isHidden: Boolean = false,
+    val launchCount: Int = 0,
+) {
+    val displayLabel: String get() = customLabel?.takeIf { it.isNotBlank() } ?: label
+    val sectionChar: Char
+        get() {
+            val first = displayLabel.trim().firstOrNull { it.isLetterOrDigit() } ?: '#'
+            return if (first.isLetter()) first.uppercaseChar() else '#'
+        }
+}
+
+enum class ClockStyle(
+    val id: String,
+    val indexLabel: String,
+    val displayName: String,
+    val previewSample: String,
+) {
+    MINIMAL("minimal", "01", "Minimal", "08:48"),
+    SPLIT_FLAP("split_flap", "02", "Split-Flap", "[08][48]"),
+    DOT_MATRIX("dot_matrix", "03", "Dot Matrix", "08:48"),
+    EDITORIAL("editorial", "04", "Editorial", "eight 48"),
+    SWISS_TALL("swiss_tall", "05", "Swiss Tall", "08:48"),
+    RADIAL("radial", "06", "Radial", "◎ 08:48"),
+    SERIF_STACK("serif_stack", "07", "Serif Stack", "08·48"),
+    WEEK_STRIP("week_strip", "08", "Week Strip", "08:48");
+
+    companion object {
+        fun fromId(id: String?): ClockStyle = entries.firstOrNull { it.id == id } ?: MINIMAL
+    }
+}
+
+enum class WeatherCondition {
+    CLEAR,
+    PARTLY_CLOUDY,
+    CLOUDY,
+    RAIN,
+    STORM,
+    UNKNOWN,
+}
+
+data class WeatherSnapshot(
+    val temperatureC: Int? = null,
+    val condition: WeatherCondition = WeatherCondition.PARTLY_CLOUDY,
+) {
+    val displayTemp: String get() = temperatureC?.let { "${it}°" } ?: "—°"
+}
+
+data class MediaState(
+    val packageName: String = "",
+    val title: String = "love.",
+    val artist: String = "wave to earth",
+    val lyricsLines: List<String> = DEFAULT_LYRICS,
+    val isPlaying: Boolean = false,
+    val progressFraction: Float = 0.46f,
+    val hasActiveSession: Boolean = false,
+) {
+    companion object {
+        val DEFAULT_LYRICS = listOf(
+            "i can't be your love",
+            "'cause i'm afraid i'll ruin your life",
+            "♪  while the leaves withered away",
+            "and grew again",
+        )
+    }
+}
+
+data class InlineNotification(
+    val key: String,
+    val packageName: String,
+    val appName: String,
+    val title: String,
+    val text: String,
+    val timestampMillis: Long,
+    val isSilent: Boolean = false,
+    val canReply: Boolean = false,
+)
+
+data class BrowserApp(
+    val packageName: String,
+    val label: String,
+)
+
+data class AppShortcutItem(
+    val id: String,
+    val packageName: String,
+    val shortLabel: String,
+    val longLabel: String,
+)
+
+data class ControlCenterState(
+    val brightnessFraction: Float = 0.74f,
+    val volumeFraction: Float = 0.58f,
+    val wifiEnabled: Boolean = true,
+    val bluetoothEnabled: Boolean = false,
+    val batterySaverEnabled: Boolean = false,
+    val flashlightEnabled: Boolean = false,
+    val dndEnabled: Boolean = false,
+    val soundOn: Boolean = true,
+    val focusModeEnabled: Boolean = false,
+    val batteryPercent: Int = 87,
+)
+
+data class PermissionState(
+    val isDefaultHome: Boolean = false,
+    val hasNotificationAccess: Boolean = false,
+    val hasLocationPermission: Boolean = false,
+    val hasWriteSettings: Boolean = false,
+)
+
+data class NullPreferences(
+    val onboardingCompleted: Boolean = false,
+    val welcomePlayed: Boolean = false,
+    val homeQuote: String = DEFAULT_QUOTE,
+    val clockStyle: ClockStyle = ClockStyle.MINIMAL,
+    val defaultBrowserPackage: String? = null,
+    val unlockRippleEnabled: Boolean = true,
+    val showGestureTip: Boolean = true,
+) {
+    companion object {
+        const val DEFAULT_QUOTE = "Edit your quote here"
+        const val MAX_QUOTE_CHARS = 72
+        const val MAX_FAVORITES = 8
+        const val WELCOME_SPEED_MULTIPLIER = 1.5f
+
+        fun sanitizeQuote(raw: String): String {
+            val cleaned = raw
+                .trim()
+                .trim('"', '“', '”')
+                .replace(Regex("\\s+"), " ")
+                .take(MAX_QUOTE_CHARS)
+            return cleaned.ifBlank { DEFAULT_QUOTE }
+        }
+    }
+}
+
+data class AlphabetBucket(
+    val letter: Char,
+    val apps: List<AppEntry>,
+    val firstFlatIndex: Int,
+)
+
+data class AlphabetIndex(
+    val letters: List<Char>,
+    val buckets: List<AlphabetBucket>,
+    val flatApps: List<AppEntry>,
+)

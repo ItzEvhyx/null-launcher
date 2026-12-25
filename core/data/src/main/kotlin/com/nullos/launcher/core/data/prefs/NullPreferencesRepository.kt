@@ -1,0 +1,84 @@
+package com.nullos.launcher.core.data.prefs
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.nullos.launcher.core.domain.model.ClockStyle
+import com.nullos.launcher.core.domain.model.NullPreferences
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private val Context.nullPrefsDataStore: DataStore<Preferences> by preferencesDataStore(name = "null_launcher_prefs")
+
+@Singleton
+class NullPreferencesRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    private object Keys {
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val WELCOME_PLAYED = booleanPreferencesKey("welcome_played")
+        val HOME_QUOTE = stringPreferencesKey("home_quote")
+        val CLOCK_STYLE = stringPreferencesKey("clock_style")
+        val DEFAULT_BROWSER_PKG = stringPreferencesKey("default_browser_pkg")
+        val UNLOCK_RIPPLE_ENABLED = booleanPreferencesKey("unlock_ripple_enabled")
+        val SHOW_GESTURE_TIP = booleanPreferencesKey("show_gesture_tip")
+    }
+
+    val preferences: Flow<NullPreferences> = context.nullPrefsDataStore.data.map { p ->
+        NullPreferences(
+            onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
+            welcomePlayed = p[Keys.WELCOME_PLAYED] ?: false,
+            homeQuote = p[Keys.HOME_QUOTE]?.takeIf { it.isNotBlank() } ?: NullPreferences.DEFAULT_QUOTE,
+            clockStyle = ClockStyle.fromId(p[Keys.CLOCK_STYLE]),
+            defaultBrowserPackage = p[Keys.DEFAULT_BROWSER_PKG]?.takeIf { it.isNotBlank() },
+            unlockRippleEnabled = p[Keys.UNLOCK_RIPPLE_ENABLED] ?: true,
+            showGestureTip = p[Keys.SHOW_GESTURE_TIP] ?: true,
+        )
+    }
+
+    suspend fun markWelcomePlayed() {
+        context.nullPrefsDataStore.edit { it[Keys.WELCOME_PLAYED] = true }
+    }
+
+    suspend fun completeOnboarding() {
+        context.nullPrefsDataStore.edit {
+            it[Keys.WELCOME_PLAYED] = true
+            it[Keys.ONBOARDING_COMPLETED] = true
+        }
+    }
+
+    suspend fun setHomeQuote(raw: String) {
+        val sanitized = NullPreferences.sanitizeQuote(raw)
+        context.nullPrefsDataStore.edit { it[Keys.HOME_QUOTE] = sanitized }
+    }
+
+    suspend fun resetHomeQuote() {
+        context.nullPrefsDataStore.edit { it[Keys.HOME_QUOTE] = NullPreferences.DEFAULT_QUOTE }
+    }
+
+    suspend fun setClockStyle(style: ClockStyle) {
+        context.nullPrefsDataStore.edit { it[Keys.CLOCK_STYLE] = style.id }
+    }
+
+    suspend fun setDefaultBrowser(packageName: String?) {
+        context.nullPrefsDataStore.edit {
+            if (packageName.isNullOrBlank()) it.remove(Keys.DEFAULT_BROWSER_PKG)
+            else it[Keys.DEFAULT_BROWSER_PKG] = packageName
+        }
+    }
+
+    suspend fun setUnlockRippleEnabled(enabled: Boolean) {
+        context.nullPrefsDataStore.edit { it[Keys.UNLOCK_RIPPLE_ENABLED] = enabled }
+    }
+
+    suspend fun dismissGestureTip() {
+        context.nullPrefsDataStore.edit { it[Keys.SHOW_GESTURE_TIP] = false }
+    }
+}
