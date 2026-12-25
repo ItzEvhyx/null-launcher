@@ -3,6 +3,7 @@ package com.nullos.launcher.feature.home
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -77,7 +78,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
@@ -249,6 +249,8 @@ fun SystemShadeOverlay(
     mode: ShadeMode,
     notifications: List<InlineNotification>,
     notificationSmallIcons: Map<String, ImageBitmap>,
+    notificationLargeIcons: Map<String, ImageBitmap>,
+    notificationPictures: Map<String, ImageBitmap>,
     hasNotificationAccess: Boolean,
     controlState: ControlCenterState,
     controlNotice: ControlInlineNotice?,
@@ -417,6 +419,8 @@ fun SystemShadeOverlay(
                         NotificationShadeContent(
                             notifications = notifications,
                             smallIcons = notificationSmallIcons,
+                            largeIcons = notificationLargeIcons,
+                            pictures = notificationPictures,
                             hasAccess = hasNotificationAccess,
                             getCachedPackageIcon = getCachedPackageIcon,
                             loadPackageIcon = loadPackageIcon,
@@ -551,6 +555,8 @@ fun SystemShadeOverlay(
 private fun NotificationShadeContent(
     notifications: List<InlineNotification>,
     smallIcons: Map<String, ImageBitmap>,
+    largeIcons: Map<String, ImageBitmap>,
+    pictures: Map<String, ImageBitmap>,
     hasAccess: Boolean,
     getCachedPackageIcon: (String) -> ImageBitmap?,
     loadPackageIcon: suspend (String) -> ImageBitmap?,
@@ -564,6 +570,7 @@ private fun NotificationShadeContent(
     val activeList = remember(notifications) { notifications.filter { !it.isSilent } }
     val silentList = remember(notifications) { notifications.filter { it.isSilent } }
     val hasClearable = remember(notifications) { notifications.any { it.isClearable } }
+    var silentExpanded by remember { mutableStateOf(true) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (!hasAccess) {
@@ -611,36 +618,99 @@ private fun NotificationShadeContent(
                     NotificationCardItem(
                         item = item,
                         smallIcon = smallIcons[item.key],
+                        largeIcon = largeIcons[item.key],
+                        pictureBitmap = pictures[item.key],
                         getCachedPackageIcon = getCachedPackageIcon,
                         loadPackageIcon = loadPackageIcon,
                         onOpen = { onOpenNotification(item.key) },
                         onTriggerAction = { actionIdx, reply -> onTriggerAction(item.key, actionIdx, reply) },
                         onDismiss = { onDismissOne(item.key) },
+                        isSilentCard = false,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = tween(180),
+                            fadeOutSpec = tween(140),
+                            placementSpec = spring(dampingRatio = 0.86f, stiffness = 420f),
+                        ),
                     )
                 }
 
                 if (silentList.isNotEmpty()) {
                     item(key = "silent_header") {
-                        Text(
-                            text = "SILENT · ${silentList.size}",
-                            color = NullColors.InkTertiary,
-                            fontFamily = NullFonts.Mono,
-                            fontSize = 10.sp,
-                            letterSpacing = 1.sp,
-                            modifier = Modifier.padding(top = 6.dp, start = 4.dp),
+                        val silentChevronDeg by animateFloatAsState(
+                            targetValue = if (silentExpanded) 180f else 0f,
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 460f),
+                            label = "silentChevronDeg",
                         )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem(
+                                    placementSpec = spring(dampingRatio = 0.86f, stiffness = 420f),
+                                )
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { silentExpanded = !silentExpanded }
+                                .padding(top = 8.dp, bottom = 2.dp, start = 4.dp, end = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "Silent",
+                                    color = NullColors.PureWhite,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.16f))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = silentList.size.toString(),
+                                        color = NullColors.PureWhite,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                    )
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = if (silentExpanded) "Collapse silent" else "Expand silent",
+                                tint = NullColors.PureWhite,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer { rotationZ = silentChevronDeg },
+                            )
+                        }
                     }
-                    items(silentList, key = { it.key }) { item ->
-                        NotificationCardItem(
-                            item = item,
-                            smallIcon = smallIcons[item.key],
-                            getCachedPackageIcon = getCachedPackageIcon,
-                            loadPackageIcon = loadPackageIcon,
-                            onOpen = { onOpenNotification(item.key) },
-                            onTriggerAction = { actionIdx, reply -> onTriggerAction(item.key, actionIdx, reply) },
-                            onDismiss = { onDismissOne(item.key) },
-                            compact = true,
-                        )
+
+                    if (silentExpanded) {
+                        items(silentList, key = { it.key }) { item ->
+                            NotificationCardItem(
+                                item = item,
+                                smallIcon = smallIcons[item.key],
+                                largeIcon = largeIcons[item.key],
+                                pictureBitmap = pictures[item.key],
+                                getCachedPackageIcon = getCachedPackageIcon,
+                                loadPackageIcon = loadPackageIcon,
+                                onOpen = { onOpenNotification(item.key) },
+                                onTriggerAction = { actionIdx, reply -> onTriggerAction(item.key, actionIdx, reply) },
+                                onDismiss = { onDismissOne(item.key) },
+                                isSilentCard = true,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = tween(180),
+                                    fadeOutSpec = tween(140),
+                                    placementSpec = spring(dampingRatio = 0.86f, stiffness = 420f),
+                                ),
+                            )
+                        }
                     }
                 }
             }
@@ -651,7 +721,7 @@ private fun NotificationShadeContent(
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 8.dp)
                         .clip(CircleShape)
-                        .background(Color(0xB8141414))
+                        .background(Color(0xC8141414))
                         .border(1.dp, GlassBorderBrush, CircleShape)
                         .clickable(onClick = onClearAll)
                         .padding(horizontal = 18.dp, vertical = 10.dp),
@@ -659,7 +729,7 @@ private fun NotificationShadeContent(
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = NullColors.PureWhite, modifier = Modifier.size(16.dp))
-                    Text(text = "Clear all", color = NullColors.PureWhite, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text(text = "Clear all", color = NullColors.PureWhite, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 }
             }
         }
@@ -671,52 +741,99 @@ private fun NotificationShadeContent(
 private fun NotificationCardItem(
     item: InlineNotification,
     smallIcon: ImageBitmap?,
+    largeIcon: ImageBitmap?,
+    pictureBitmap: ImageBitmap?,
     getCachedPackageIcon: (String) -> ImageBitmap?,
     loadPackageIcon: suspend (String) -> ImageBitmap?,
     onOpen: () -> Unit,
     onTriggerAction: (actionIndex: Int, replyText: String?) -> Unit,
     onDismiss: () -> Unit,
-    compact: Boolean = false,
+    isSilentCard: Boolean = false,
+    modifier: Modifier = Modifier,
 ) {
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     var pkgIcon by remember(item.packageName) { mutableStateOf(getCachedPackageIcon(item.packageName)) }
-    if (pkgIcon == null && smallIcon == null) {
+    if (pkgIcon == null) {
         LaunchedEffect(item.packageName) { pkgIcon = loadPackageIcon(item.packageName) }
     }
-    var swipeOffsetX by remember(item.key) { mutableFloatStateOf(0f) }
+
+    val swipeOffsetX = remember(item.key) { Animatable(0f) }
     var expanded by remember(item.key) { mutableStateOf(false) }
     var activeReplyActionIdx by remember(item.key) { mutableStateOf<Int?>(null) }
     var replyDraft by remember(item.key) { mutableStateOf("") }
 
-    val hasExpandableDetail = item.expandedLines.size > 1 ||
-        item.text.length > 52 ||
-        item.actions.isNotEmpty()
+    val contextLines = remember(item.expandedLines, item.text) {
+        item.expandedLines.ifEmpty { listOfNotNull(item.text.takeIf { it.isNotBlank() }) }
+    }
+    val hasExpandableDetail = contextLines.size > 1 ||
+        item.text.length > 48 ||
+        item.actions.isNotEmpty() ||
+        pictureBitmap != null
 
     val relativeTime = remember(item.timestampMillis) {
         formatRelativeNotifTime(item.timestampMillis)
     }
 
-    val cardShape = RoundedCornerShape(if (compact) 16.dp else 20.dp)
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 460f),
+        label = "notifChevronRot",
+    )
+
+    val cardShape = RoundedCornerShape(20.dp)
+    val primaryHeading = item.title.takeIf { it.isNotBlank() } ?: item.appName
+    val showAppSubLabel = !primaryHeading.equals(item.appName, ignoreCase = true)
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                translationX = swipeOffsetX
-                alpha = (1f - (abs(swipeOffsetX) / 420f)).coerceIn(0.25f, 1f)
+                translationX = swipeOffsetX.value
+                alpha = (1f - (abs(swipeOffsetX.value) / 420f)).coerceIn(0.25f, 1f)
             }
             .clip(cardShape)
-            .background(if (compact) GlassCardCompactBg else GlassCardBg)
-            .border(1.dp, GlassBorderBrush, cardShape)
+            .background(if (isSilentCard) Color(0xB4121214) else GlassCardBg)
+            .border(
+                width = 1.dp,
+                brush = if (isSilentCard) {
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.08f)))
+                } else GlassBorderBrush,
+                shape = cardShape,
+            )
+            .animateContentSize(
+                animationSpec = spring(
+                    dampingRatio = 0.88f,
+                    stiffness = 430f,
+                ),
+            )
             .then(
                 if (item.isClearable) {
                     Modifier.pointerInput(item.key) {
                         detectHorizontalDragGestures(
                             onDragEnd = {
-                                if (abs(swipeOffsetX) > 150f) onDismiss() else swipeOffsetX = 0f
+                                if (abs(swipeOffsetX.value) > 150f) {
+                                    onDismiss()
+                                } else {
+                                    scope.launch {
+                                        swipeOffsetX.animateTo(
+                                            0f,
+                                            spring(dampingRatio = 0.78f, stiffness = 520f),
+                                        )
+                                    }
+                                }
                             },
-                            onDragCancel = { swipeOffsetX = 0f },
-                            onHorizontalDrag = { _, drag -> swipeOffsetX += drag },
+                            onDragCancel = {
+                                scope.launch {
+                                    swipeOffsetX.animateTo(
+                                        0f,
+                                        spring(dampingRatio = 0.78f, stiffness = 520f),
+                                    )
+                                }
+                            },
+                            onHorizontalDrag = { _, drag ->
+                                scope.launch { swipeOffsetX.snapTo(swipeOffsetX.value + drag) }
+                            },
                         )
                     }
                 } else Modifier
@@ -729,245 +846,332 @@ private fun NotificationCardItem(
                     if (!expanded) activeReplyActionIdx = null
                 },
             )
-            .padding(horizontal = 14.dp, vertical = if (compact) 11.dp else 13.dp),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // Main Horizontal Row: Sender Avatar / App Badge on Left · Context & Smooth Expanding Body on Right
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                if (smallIcon != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Image(
-                            bitmap = smallIcon,
-                            contentDescription = null,
-                            colorFilter = ColorFilter.tint(NullColors.PureWhite),
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                } else {
-                    MonochromeCircleAppIcon(bitmap = pkgIcon, fallbackLetter = item.appName, size = 22.dp)
-                }
-                Text(
-                    text = item.appName,
-                    color = NullColors.InkSecondary,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = relativeTime,
-                    color = NullColors.InkTertiary,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (hasExpandableDetail) {
-                    Icon(
-                        imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = if (expanded) "Collapse" else "Expand",
-                        tint = NullColors.InkSecondary,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clip(CircleShape)
-                            .clickable {
-                                expanded = !expanded
-                                if (!expanded) activeReplyActionIdx = null
-                            }
-                            .padding(1.dp),
-                    )
-                }
-                if (item.isClearable) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Dismiss",
-                        tint = NullColors.InkTertiary,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clickable(onClick = onDismiss),
-                    )
-                }
-            }
-        }
-
-        if (item.title.isNotBlank() && item.title != item.appName) {
-            Text(
-                text = item.title,
-                color = NullColors.PureWhite,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                maxLines = if (expanded) 3 else 1,
-                overflow = TextOverflow.Ellipsis,
+            NotificationAvatarBadge(
+                largeIcon = largeIcon,
+                smallIcon = smallIcon,
+                pkgIcon = pkgIcon,
+                appName = item.appName,
+                isSilentCard = isSilentCard,
             )
-        }
 
-        if (!expanded && item.text.isNotBlank()) {
-            Text(
-                text = item.text,
-                color = NullColors.InkSecondary,
-                fontSize = 12.5.sp,
-                maxLines = if (compact) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        // Hold (or tap chevron) to expand full multi-line context + real system actions (Like, Reply, Mute, Start, Reset)
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 560f),
-                expandFrom = Alignment.Top,
-            ) + fadeIn(spring(stiffness = 650f)),
-            exit = shrinkVertically(
-                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
-                shrinkTowards = Alignment.Top,
-            ) + fadeOut(spring(stiffness = 650f)),
-        ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                val contextLines = item.expandedLines.ifEmpty {
-                    listOfNotNull(item.text.takeIf { it.isNotBlank() })
+                // Header Row: Full-width Bold Sender/Title + compact Time + spacious Expand Chevron (swipe to dismiss!)
+                if (largeIcon == null && showAppSubLabel) {
+                    Text(
+                        text = "${item.appName} · $relativeTime",
+                        color = if (isSilentCard) NullColors.PureWhite.copy(alpha = 0.78f) else NullColors.InkSecondary,
+                        fontWeight = if (isSilentCard) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                if (contextLines.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        contextLines.forEach { line ->
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Text(
+                            text = primaryHeading,
+                            color = NullColors.PureWhite,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (largeIcon != null || !showAppSubLabel) {
                             Text(
-                                text = line,
-                                color = NullColors.InkPrimary.copy(alpha = 0.90f),
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
+                                text = relativeTime,
+                                color = if (isSilentCard) NullColors.PureWhite.copy(alpha = 0.74f) else NullColors.InkSecondary,
+                                fontWeight = if (isSilentCard) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
-                }
 
-                // Real notification actions row (Like · Reply · Mute / Start · Reset)
-                if (item.actions.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        item.actions.take(4).forEach { act ->
-                            val isReplySelected = activeReplyActionIdx == act.index
-                            Box(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isReplySelected) NullColors.PureWhite
-                                        else Color.White.copy(alpha = 0.12f)
-                                    )
-                                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                                    .clickable {
-                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                        if (act.supportsDirectReply) {
-                                            activeReplyActionIdx = if (isReplySelected) null else act.index
-                                        } else {
-                                            onTriggerAction(act.index, null)
-                                        }
-                                    }
-                                    .padding(horizontal = 13.dp, vertical = 6.dp),
-                            ) {
-                                Text(
-                                    text = act.title,
-                                    color = if (isReplySelected) NullColors.PureBlack else NullColors.PureWhite,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Inline Direct Reply field when a RemoteInput action (e.g. "Reply") is selected
-                val replyIdx = activeReplyActionIdx
-                if (replyIdx != null) {
-                    val replyAction = item.actions.firstOrNull { it.index == replyIdx }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(CircleShape)
-                            .background(Color(0xB80A0A0C))
-                            .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
-                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            if (replyDraft.isEmpty()) {
-                                Text(
-                                    text = replyAction?.replyHint ?: "Reply…",
-                                    color = NullColors.InkTertiary,
-                                    fontSize = 13.sp,
-                                )
-                            }
-                            BasicTextField(
-                                value = replyDraft,
-                                onValueChange = { replyDraft = it },
-                                singleLine = true,
-                                textStyle = TextStyle(color = NullColors.PureWhite, fontSize = 13.sp),
-                                cursorBrush = SolidColor(NullColors.PureWhite),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                                keyboardActions = KeyboardActions(
-                                    onSend = {
-                                        if (replyDraft.isNotBlank()) {
-                                            onTriggerAction(replyIdx, replyDraft)
-                                            replyDraft = ""
-                                            activeReplyActionIdx = null
-                                        }
-                                    }
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                    if (hasExpandableDetail) {
                         Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(30.dp)
                                 .clip(CircleShape)
-                                .background(if (replyDraft.isNotBlank()) NullColors.PureWhite else Color.White.copy(alpha = 0.14f))
-                                .clickable(enabled = replyDraft.isNotBlank()) {
-                                    onTriggerAction(replyIdx, replyDraft)
-                                    replyDraft = ""
-                                    activeReplyActionIdx = null
+                                .clickable {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    expanded = !expanded
+                                    if (!expanded) activeReplyActionIdx = null
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Send,
-                                contentDescription = "Send reply",
-                                tint = if (replyDraft.isNotBlank()) NullColors.PureBlack else NullColors.InkTertiary,
-                                modifier = Modifier.size(14.dp),
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = if (expanded) "Collapse" else "Expand",
+                                tint = if (isSilentCard) NullColors.PureWhite else NullColors.InkSecondary,
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .graphicsLayer { rotationZ = chevronRotation },
                             )
+                        }
+                    }
+                }
+
+                // Body Area — single continuous layout inside animateContentSize (zero frame-0 collapse stagger!)
+                if (!expanded) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (item.text.isNotBlank()) {
+                            Text(
+                                text = item.text,
+                                color = if (isSilentCard) NullColors.PureWhite.copy(alpha = 0.92f) else NullColors.InkPrimary.copy(alpha = 0.86f),
+                                fontWeight = if (isSilentCard) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (pictureBitmap != null) {
+                            Image(
+                                bitmap = pictureBitmap,
+                                contentDescription = "Attachment preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(10.dp)),
+                            )
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        contextLines.forEach { line ->
+                            Text(
+                                text = line,
+                                color = if (isSilentCard) NullColors.PureWhite else NullColors.InkPrimary.copy(alpha = 0.92f),
+                                fontWeight = if (isSilentCard) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 13.5.sp,
+                                lineHeight = 19.sp,
+                            )
+                        }
+
+                        if (pictureBitmap != null) {
+                            Image(
+                                bitmap = pictureBitmap,
+                                contentDescription = "Notification image",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(168.dp)
+                                    .padding(top = 4.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp)),
+                            )
+                        }
+
+                        // Real notification actions row (Like · Reply · Mute / Start · Reset)
+                        if (item.actions.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                item.actions.take(4).forEach { act ->
+                                    val isReplySelected = activeReplyActionIdx == act.index
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isReplySelected) NullColors.PureWhite
+                                                else Color.White.copy(alpha = 0.12f)
+                                            )
+                                            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                            .clickable {
+                                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                if (act.supportsDirectReply) {
+                                                    activeReplyActionIdx = if (isReplySelected) null else act.index
+                                                } else {
+                                                    onTriggerAction(act.index, null)
+                                                }
+                                            }
+                                            .padding(horizontal = 13.dp, vertical = 6.dp),
+                                    ) {
+                                        Text(
+                                            text = act.title,
+                                            color = if (isReplySelected) NullColors.PureBlack else NullColors.PureWhite,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Inline Direct Reply field when a RemoteInput action (e.g. "Reply") is selected
+                        val replyIdx = activeReplyActionIdx
+                        if (replyIdx != null) {
+                            val replyAction = item.actions.firstOrNull { it.index == replyIdx }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xB80A0A0C))
+                                    .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    if (replyDraft.isEmpty()) {
+                                        Text(
+                                            text = replyAction?.replyHint ?: "Reply…",
+                                            color = NullColors.InkTertiary,
+                                            fontSize = 13.sp,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = replyDraft,
+                                        onValueChange = { replyDraft = it },
+                                        singleLine = true,
+                                        textStyle = TextStyle(color = NullColors.PureWhite, fontSize = 13.sp),
+                                        cursorBrush = SolidColor(NullColors.PureWhite),
+                                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                        keyboardActions = KeyboardActions(
+                                            onSend = {
+                                                if (replyDraft.isNotBlank()) {
+                                                    onTriggerAction(replyIdx, replyDraft)
+                                                    replyDraft = ""
+                                                    activeReplyActionIdx = null
+                                                }
+                                            }
+                                        ),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(if (replyDraft.isNotBlank()) NullColors.PureWhite else Color.White.copy(alpha = 0.14f))
+                                        .clickable(enabled = replyDraft.isNotBlank()) {
+                                            onTriggerAction(replyIdx, replyDraft)
+                                            replyDraft = ""
+                                            activeReplyActionIdx = null
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                                        contentDescription = "Send reply",
+                                        tint = if (replyDraft.isNotBlank()) NullColors.PureBlack else NullColors.InkTertiary,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun NotificationAvatarBadge(
+    largeIcon: ImageBitmap?,
+    smallIcon: ImageBitmap?,
+    pkgIcon: ImageBitmap?,
+    appName: String,
+    isSilentCard: Boolean,
+) {
+    if (largeIcon != null) {
+        // Sender portrait / group avatar with crisp nested monochrome app icon badge in bottom-right
+        Box(modifier = Modifier.size(44.dp)) {
+            Image(
+                bitmap = largeIcon,
+                contentDescription = appName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(42.dp)
+                    .align(Alignment.TopStart)
+                    .clip(CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape),
+            )
+            if (smallIcon != null || pkgIcon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(19.dp)
+                        .align(Alignment.BottomEnd)
+                        .clip(CircleShape)
+                        .background(Color(0xFF101012))
+                        .border(1.5.dp, Color(0xFF101012), CircleShape)
+                        .padding(1.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF222226)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (smallIcon != null) {
+                        Image(
+                            bitmap = smallIcon,
+                            contentDescription = null,
+                            colorFilter = ColorFilter.tint(NullColors.PureWhite),
+                            modifier = Modifier.size(11.dp),
+                        )
+                    } else {
+                        MonochromeCircleAppIcon(bitmap = pkgIcon, fallbackLetter = appName, size = 16.dp)
+                    }
+                }
+            }
+        }
+    } else if (smallIcon != null) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = if (isSilentCard) 0.18f else 0.13f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                bitmap = smallIcon,
+                contentDescription = appName,
+                colorFilter = ColorFilter.tint(NullColors.PureWhite),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    } else {
+        MonochromeCircleAppIcon(bitmap = pkgIcon, fallbackLetter = appName, size = 38.dp)
     }
 }
 

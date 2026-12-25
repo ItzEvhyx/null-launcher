@@ -106,6 +106,8 @@ class LauncherViewModel @Inject constructor(
     val githubContributions: StateFlow<GitHubContributions> = githubRepository.contributions
     val notifications: StateFlow<List<InlineNotification>> = NotificationStore.notifications
     val notificationSmallIcons: StateFlow<Map<String, ImageBitmap>> = NotificationStore.smallIconsByKey
+    val notificationLargeIcons: StateFlow<Map<String, ImageBitmap>> = NotificationStore.largeIconsByKey
+    val notificationPictures: StateFlow<Map<String, ImageBitmap>> = NotificationStore.picturesByKey
     val controlState: StateFlow<ControlCenterState> = systemControlBridge.controlState
     val controlNotice: StateFlow<ControlInlineNotice?> = systemControlBridge.inlineNotice
     val weLifePackage: String = SystemControlBridge.WELIFE_PACKAGE

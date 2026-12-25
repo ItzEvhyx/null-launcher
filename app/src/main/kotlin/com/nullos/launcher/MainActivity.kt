@@ -340,6 +340,8 @@ private fun NullLauncherRoot(
     val githubContributions by viewModel.githubContributions.collectAsStateWithLifecycle()
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
     val notificationSmallIcons by viewModel.notificationSmallIcons.collectAsStateWithLifecycle()
+    val notificationLargeIcons by viewModel.notificationLargeIcons.collectAsStateWithLifecycle()
+    val notificationPictures by viewModel.notificationPictures.collectAsStateWithLifecycle()
     val controlState by viewModel.controlState.collectAsStateWithLifecycle()
     val controlNotice by viewModel.controlNotice.collectAsStateWithLifecycle()
     val permissionState by viewModel.permissionState.collectAsStateWithLifecycle()
@@ -472,6 +474,8 @@ private fun NullLauncherRoot(
                         githubContributions = githubContributions,
                         notifications = notifications,
                         notificationSmallIcons = notificationSmallIcons,
+                        notificationLargeIcons = notificationLargeIcons,
+                        notificationPictures = notificationPictures,
                         controlState = controlState,
                         controlNotice = controlNotice,
                         permissionState = permissionState,

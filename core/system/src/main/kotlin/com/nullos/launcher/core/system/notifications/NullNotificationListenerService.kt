@@ -4,14 +4,18 @@ import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person
 import android.app.RemoteInput
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.Icon
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -38,6 +42,14 @@ object NotificationStore {
     private val _smallIconsByKey = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
     val smallIconsByKey: StateFlow<Map<String, ImageBitmap>> = _smallIconsByKey.asStateFlow()
 
+    /** Captures sender portraits / large icons per notification key (e.g., Instagram/Messenger avatars). */
+    private val _largeIconsByKey = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    val largeIconsByKey: StateFlow<Map<String, ImageBitmap>> = _largeIconsByKey.asStateFlow()
+
+    /** Captures attached rich pictures (BigPictureStyle / shared message photos) per notification key. */
+    private val _picturesByKey = MutableStateFlow<Map<String, ImageBitmap>>(emptyMap())
+    val picturesByKey: StateFlow<Map<String, ImageBitmap>> = _picturesByKey.asStateFlow()
+
     private val contentIntentsByKey = mutableMapOf<String, PendingIntent>()
     private val packageByKey = mutableMapOf<String, String>()
     private val actionsByKey = mutableMapOf<String, List<Notification.Action>>()
@@ -59,7 +71,9 @@ object NotificationStore {
 
     fun publish(
         list: List<InlineNotification>,
-        icons: Map<String, ImageBitmap>,
+        smallIcons: Map<String, ImageBitmap>,
+        largeIcons: Map<String, ImageBitmap>,
+        pictures: Map<String, ImageBitmap>,
         intents: Map<String, PendingIntent>,
         packages: Map<String, String>,
         actions: Map<String, List<Notification.Action>>,
@@ -72,7 +86,9 @@ object NotificationStore {
             actionsByKey.clear()
             actionsByKey.putAll(actions)
         }
-        _smallIconsByKey.value = icons
+        _smallIconsByKey.value = smallIcons
+        _largeIconsByKey.value = largeIcons
+        _picturesByKey.value = pictures
         _notifications.value = list
     }
 
@@ -212,7 +228,7 @@ class NullNotificationListenerService : NotificationListenerService() {
         for (sbn in active) {
             val extras = sbn.notification.extras
             if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) {
-                extractLargeBitmap(sbn.notification)?.let { bmp ->
+                extractLargeBitmap(sbn.notification, maxDim = 256)?.let { bmp ->
                     artMap[sbn.packageName] = bmp.asImageBitmap()
                 }
             }
@@ -225,12 +241,14 @@ class NullNotificationListenerService : NotificationListenerService() {
             .mapNotNull { it.groupKey }
             .toSet()
 
-        val iconMap = mutableMapOf<String, ImageBitmap>()
+        val smallIconMap = mutableMapOf<String, ImageBitmap>()
+        val largeIconMap = mutableMapOf<String, ImageBitmap>()
+        val pictureMap = mutableMapOf<String, ImageBitmap>()
         val intentMap = mutableMapOf<String, PendingIntent>()
         val pkgMap = mutableMapOf<String, String>()
         val actionMap = mutableMapOf<String, List<Notification.Action>>()
 
-        // 3. Mirror EVERY system & app notification (including ongoing system alerts like USB, Stopwatch, Step Tracker!)
+        // 3. Mirror EVERY system & app notification (including ongoing system alerts like USB, Stopwatch, Weather!)
         val mapped = active
             .filter { sbn ->
                 if (sbn.packageName == packageName) return@filter false
@@ -308,7 +326,13 @@ class NullNotificationListenerService : NotificationListenerService() {
                     actionMap[sbn.key] = rawActions
                 }
                 extractSmallIconBitmap(sbn.notification)?.let { bmp ->
-                    iconMap[sbn.key] = bmp.asImageBitmap()
+                    smallIconMap[sbn.key] = bmp.asImageBitmap()
+                }
+                extractAvatarBitmap(sbn.notification)?.let { bmp ->
+                    largeIconMap[sbn.key] = bmp.asImageBitmap()
+                }
+                extractRichPictureBitmap(sbn.notification)?.let { bmp ->
+                    pictureMap[sbn.key] = bmp.asImageBitmap()
                 }
 
                 InlineNotification(
@@ -327,7 +351,7 @@ class NullNotificationListenerService : NotificationListenerService() {
                 )
             }
 
-        NotificationStore.publish(mapped, iconMap, intentMap, pkgMap, actionMap)
+        NotificationStore.publish(mapped, smallIconMap, largeIconMap, pictureMap, intentMap, pkgMap, actionMap)
     }
 
     @Suppress("DEPRECATION")
@@ -389,22 +413,120 @@ class NullNotificationListenerService : NotificationListenerService() {
         out.take(5)
     }.getOrDefault(emptyList())
 
-    private fun extractLargeBitmap(notification: Notification): Bitmap? = runCatching {
-        val drawable = notification.getLargeIcon()?.loadDrawable(this) ?: return null
-        drawable.toBitmapSafely(256)
+    /**
+     * Extracts sender portrait / group avatar for rich visual context:
+     * 1. Notification.getLargeIcon() (Instagram / Messenger / Gmail / YouTube avatars)
+     * 2. Latest MessagingStyle sender Person.icon
+     * 3. EXTRA_PEOPLE_LIST / EXTRA_MESSAGING_PERSON Person.icon
+     */
+    @Suppress("DEPRECATION")
+    private fun extractAvatarBitmap(notification: Notification): Bitmap? {
+        extractLargeBitmap(notification, maxDim = 160)?.let { return it }
+        val extras = notification.extras ?: return null
+
+        val rawMsgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+        if (!rawMsgs.isNullOrEmpty()) {
+            val msgs = Notification.MessagingStyle.Message.getMessagesFromBundleArray(rawMsgs)
+            for (m in msgs.asReversed()) {
+                val icon = m.senderPerson?.icon ?: continue
+                icon.loadBitmapSafely(this, 160)?.let { return it }
+            }
+        }
+
+        val people = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras.getParcelableArrayList(Notification.EXTRA_PEOPLE_LIST, Person::class.java)
+        } else {
+            extras.getParcelableArrayList(Notification.EXTRA_PEOPLE_LIST)
+        }
+        people?.firstOrNull { it.icon != null }?.icon?.loadBitmapSafely(this, 160)?.let { return it }
+
+        val messagingPerson = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras.getParcelable(Notification.EXTRA_MESSAGING_PERSON, Person::class.java)
+        } else {
+            extras.getParcelable(Notification.EXTRA_MESSAGING_PERSON)
+        }
+        messagingPerson?.icon?.loadBitmapSafely(this, 160)?.let { return it }
+
+        return null
+    }
+
+    /**
+     * Extracts attached rich media pictures (BigPictureStyle posts/thumbnails/screenshots
+     * or MessagingStyle shared photo attachments) preserving exact aspect ratio.
+     */
+    @Suppress("DEPRECATION")
+    private fun extractRichPictureBitmap(notification: Notification): Bitmap? {
+        val extras = notification.extras ?: return null
+
+        // 1. Android 12+ BigPictureStyle Icon
+        val picIcon = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras.getParcelable(Notification.EXTRA_PICTURE_ICON, Icon::class.java)
+        } else {
+            extras.getParcelable(Notification.EXTRA_PICTURE_ICON)
+        }
+        picIcon?.loadBitmapSafely(this, 640)?.let { return it }
+
+        // 2. Classic BigPictureStyle Bitmap
+        val picBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras.getParcelable(Notification.EXTRA_PICTURE, Bitmap::class.java)
+        } else {
+            extras.getParcelable(Notification.EXTRA_PICTURE)
+        }
+        picBitmap?.downscaleSafely(640)?.let { return it }
+
+        // 3. MessagingStyle shared image attachment URI
+        val rawMsgs = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+        if (!rawMsgs.isNullOrEmpty()) {
+            val msgs = Notification.MessagingStyle.Message.getMessagesFromBundleArray(rawMsgs)
+            for (m in msgs.asReversed()) {
+                val mime = m.dataMimeType ?: continue
+                val uri = m.dataUri ?: continue
+                if (mime.startsWith("image/", ignoreCase = true)) {
+                    decodeUriBitmapSafely(uri, 640)?.let { return it }
+                }
+            }
+        }
+        return null
+    }
+
+    private fun decodeUriBitmapSafely(uri: Uri, maxDim: Int): Bitmap? = runCatching {
+        contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream)?.downscaleSafely(maxDim)
+        }
+    }.getOrNull()
+
+    private fun extractLargeBitmap(notification: Notification, maxDim: Int): Bitmap? = runCatching {
+        notification.getLargeIcon()?.loadBitmapSafely(this, maxDim)
     }.getOrNull()
 
     private fun extractSmallIconBitmap(notification: Notification): Bitmap? = runCatching {
-        val drawable = notification.smallIcon?.loadDrawable(this) ?: return null
-        drawable.toBitmapSafely(64)
+        notification.smallIcon?.loadBitmapSafely(this, 64)
     }.getOrNull()
 
-    private fun Drawable.toBitmapSafely(maxSize: Int): Bitmap {
-        if (this is BitmapDrawable && bitmap != null && bitmap.width <= maxSize && bitmap.height <= maxSize) {
-            return bitmap
+    private fun Icon.loadBitmapSafely(context: Context, maxDim: Int): Bitmap? = runCatching {
+        loadDrawable(context)?.toBitmapSafely(maxDim)
+    }.getOrNull()
+
+    private fun Bitmap.downscaleSafely(maxDim: Int): Bitmap {
+        if (width <= 0 || height <= 0) return this
+        val longest = maxOf(width, height)
+        if (longest <= maxDim) return this
+        val scale = maxDim.toFloat() / longest.toFloat()
+        val w = (width * scale).toInt().coerceAtLeast(1)
+        val h = (height * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(this, w, h, true)
+    }
+
+    private fun Drawable.toBitmapSafely(maxDim: Int): Bitmap {
+        if (this is BitmapDrawable && bitmap != null && bitmap.width > 0 && bitmap.height > 0) {
+            return bitmap.downscaleSafely(maxDim)
         }
-        val w = intrinsicWidth.takeIf { it > 0 }?.coerceAtMost(maxSize) ?: maxSize
-        val h = intrinsicHeight.takeIf { it > 0 }?.coerceAtMost(maxSize) ?: maxSize
+        val rawW = intrinsicWidth.takeIf { it > 0 } ?: maxDim
+        val rawH = intrinsicHeight.takeIf { it > 0 } ?: maxDim
+        val longest = maxOf(rawW, rawH)
+        val scale = if (longest > maxDim) maxDim.toFloat() / longest.toFloat() else 1f
+        val w = (rawW * scale).toInt().coerceAtLeast(1)
+        val h = (rawH * scale).toInt().coerceAtLeast(1)
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         setBounds(0, 0, w, h)
