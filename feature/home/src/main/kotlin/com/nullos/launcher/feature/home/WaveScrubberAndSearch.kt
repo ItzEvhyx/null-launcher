@@ -108,6 +108,7 @@ import kotlin.math.roundToInt
 @Composable
 fun WaveAlphabetScrubberOverlay(
     alphabetIndex: AlphabetIndex,
+    initialActiveIndex: Int = 0,
     externalRootTouchY: Float?,
     getCachedIcon: (ComponentKey) -> ImageBitmap?,
     loadIcon: suspend (ComponentKey) -> ImageBitmap?,
@@ -127,7 +128,9 @@ fun WaveAlphabetScrubberOverlay(
     var railHeightPx by remember { mutableFloatStateOf(1f) }
     var localTouchY by remember { mutableStateOf<Float?>(null) }
     var internalScrubbing by remember { mutableStateOf(false) }
-    var activeIndex by remember(letters) { mutableIntStateOf(0) }
+    var activeIndex by remember(letters, initialActiveIndex) {
+        mutableIntStateOf(initialActiveIndex.coerceIn(0, letters.lastIndex))
+    }
 
     LaunchedEffect(externalRootTouchY, railTopInRoot, railHeightPx, letters) {
         if (externalRootTouchY != null && railHeightPx > 1f) {
@@ -171,11 +174,7 @@ fun WaveAlphabetScrubberOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0x94080808), Color(0xA6070707), Color(0x98080808))
-                )
-            )
+            .background(Color(0x1808080A))
             .pointerInput(Unit) {
                 detectTapGestures { onDismiss() }
             }
@@ -461,11 +460,7 @@ fun HybridSearchOverlay(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0x96080808), Color(0xA8070707), Color(0x9A080808))
-                )
-            )
+            .background(Color(0x1808080A))
             .graphicsLayer {
                 translationY = animatedPullY * 0.55f
                 alpha = (1f - (animatedPullY / 420f)).coerceIn(0.45f, 1f)

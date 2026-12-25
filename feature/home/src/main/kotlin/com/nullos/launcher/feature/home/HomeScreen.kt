@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nullos.launcher.core.designsystem.brand.OfficialNullSigil
+import com.nullos.launcher.core.designsystem.component.FrostedGlassBackdrop
 import com.nullos.launcher.core.designsystem.component.MonochromeCircleAppIcon
 import com.nullos.launcher.core.designsystem.theme.NullColors
 import com.nullos.launcher.core.designsystem.theme.NullFonts
@@ -123,6 +124,7 @@ data class NullHomeUiState(
     val mediaState: MediaState,
     val albumArt: ImageBitmap?,
     val blurredWallpaper: ImageBitmap?,
+    val wallpaperPalette: List<Int>,
     val githubContributions: GitHubContributions,
     val notifications: List<InlineNotification>,
     val notificationSmallIcons: Map<String, ImageBitmap>,
@@ -160,6 +162,7 @@ data class NullHomeActions(
     val onWebSearch: (query: String, browserPkg: String?, saveAlways: Boolean) -> Unit,
     val onOpenNullSettings: () -> Unit,
     val onOpenNotification: (String) -> Unit,
+    val onTriggerNotificationAction: (key: String, actionIndex: Int, replyText: String?) -> Unit,
     val onDismissNotification: (String) -> Unit,
     val onClearAllNotifications: () -> Unit,
     val onSetBrightness: (Float) -> Unit,
@@ -192,6 +195,7 @@ fun NullHomeScreen(
     var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
     var pendingWebQuery by remember { mutableStateOf<String?>(null) }
     var showWaveScrubber by remember { mutableStateOf(false) }
+    var waveInitialIndex by remember { mutableStateOf(0) }
     var edgeScrubRootY by remember { mutableStateOf<Float?>(null) }
     var showSearchOverlay by remember { mutableStateOf(false) }
     var activeShade by remember { mutableStateOf<ShadeMode?>(null) }
@@ -232,19 +236,18 @@ fun NullHomeScreen(
         label = "homeScale",
     )
     val homeAlpha by animateFloatAsState(
-        targetValue = when {
-            showWaveScrubber || showSearchOverlay -> 0.22f
-            activeShade != null -> 0.28f
-            activeSheet != ActiveSheet.NONE -> 0.36f
-            else -> 1f
-        },
+        targetValue = if (isOverlayOpen) 0.48f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
         label = "homeAlpha",
     )
-    val blurBackdropAlpha by animateFloatAsState(
-        targetValue = if (shouldBlurWallpaper) 1f else 0f,
+    val overlayBackdropAlpha by animateFloatAsState(
+        targetValue = when {
+            showWaveScrubber || showSearchOverlay || activeShade != null -> 1f
+            activeSheet != ActiveSheet.NONE -> 0.55f
+            else -> 0f
+        },
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
-        label = "blurBackdropAlpha",
+        label = "overlayBackdropAlpha",
     )
 
     var lastDownX by remember { mutableStateOf(0f) }
@@ -323,25 +326,7 @@ fun NullHomeScreen(
                 }
             },
     ) {
-        // Optional Hyprland-style Live Blurred & Optically Bent Wallpaper Layer (fixed radius = 0 shader reallocation!)
-        val liveWall = state.blurredWallpaper
-        if (liveWall != null && blurBackdropAlpha > 0.01f) {
-            Image(
-                bitmap = liveWall,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = blurBackdropAlpha
-                        scaleX = 1.07f
-                        scaleY = 1.07f
-                    }
-                    .blur(30.dp, BlurredEdgeTreatment.Unbounded),
-            )
-        }
-
-        // HOME LAYER — Fixed non-animated blur when overlay is open (zero lag!) + optical bend scale + touch lock!
+        // HOME LAYER — Fixed non-animated blur when overlay is open + optical bend scale + touch lock
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -353,7 +338,7 @@ fun NullHomeScreen(
                 .then(
                     if (isOverlayOpen) {
                         Modifier
-                            .blur(22.dp, BlurredEdgeTreatment.Unbounded)
+                            .blur(26.dp, BlurredEdgeTreatment.Unbounded)
                             .pointerInput(Unit) {
                                 awaitPointerEventScope {
                                     while (true) {
@@ -401,7 +386,7 @@ fun NullHomeScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp),
                 ) {
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                 // Zone 1: 3-Page Swipeable Top Widget Pager (Clock · Vinyl & Lyrics · GitHub Contributions)
                 TopWidgetPager(
@@ -418,7 +403,7 @@ fun NullHomeScreen(
                     onLongPressGitHub = { activeSheet = ActiveSheet.EDIT_GITHUB },
                 )
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // Zone 2: Uncontained Auto-Quoted Times New Roman Quote
                 Text(
@@ -435,14 +420,14 @@ fun NullHomeScreen(
                         .padding(vertical = 4.dp),
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Zone 3: Scaled Favorites Waterfall (30dp circular monochrome logos · 16.5sp · 18dp gap)
+                // Zone 3: Scaled Favorites Waterfall (up to 9 apps · tap hit area strictly limited to app logo/icon!)
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(end = 28.dp),
+                        .padding(end = 34.dp),
                     verticalArrangement = Arrangement.spacedBy(NullSpacing.homeFavoriteGap),
                 ) {
                     items(state.favorites, key = { it.key.stableId }) { app ->
@@ -459,20 +444,6 @@ fun NullHomeScreen(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(if (isHeld) Color.White.copy(alpha = 0.09f) else Color.Transparent)
-                                    .combinedClickable(
-                                        onClick = {
-                                            if (isHeld) {
-                                                heldAppKey = null
-                                            } else {
-                                                heldAppKey = null
-                                                actions.onLaunchApp(app.key)
-                                            }
-                                        },
-                                        onLongClick = {
-                                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                            heldAppKey = if (isHeld) null else app.key
-                                        },
-                                    )
                                     .padding(
                                         horizontal = if (isHeld) 10.dp else 2.dp,
                                         vertical = if (isHeld) 8.dp else 2.dp,
@@ -485,11 +456,35 @@ fun NullHomeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    MonochromeCircleAppIcon(
-                                        bitmap = bmp,
-                                        fallbackLetter = app.displayLabel,
-                                        size = 30.dp,
-                                    )
+                                    // Strict Icon-Only Tap Hit Area — only tapping the circular app logo opens the app!
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .combinedClickable(
+                                                onClick = {
+                                                    if (isHeld) {
+                                                        heldAppKey = null
+                                                    } else {
+                                                        heldAppKey = null
+                                                        actions.onLaunchApp(app.key)
+                                                    }
+                                                },
+                                                onLongClick = {
+                                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                    heldAppKey = if (isHeld) null else app.key
+                                                },
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        MonochromeCircleAppIcon(
+                                            bitmap = bmp,
+                                            fallbackLetter = app.displayLabel,
+                                            size = 30.dp,
+                                        )
+                                    }
+
+                                    // Label does NOT launch the app on tap (long-press still toggles quick options)
                                     Text(
                                         text = app.displayLabel,
                                         color = NullColors.InkPrimary,
@@ -497,6 +492,15 @@ fun NullHomeScreen(
                                         fontSize = 16.5.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.combinedClickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = { heldAppKey = null },
+                                            onLongClick = {
+                                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                heldAppKey = if (isHeld) null else app.key
+                                            },
+                                        ),
                                     )
                                 }
 
@@ -613,21 +617,32 @@ fun NullHomeScreen(
             }
         }
 
-        // Niagara-Style Right-Edge Single-Gesture Wave Scrubber Trigger
+        // Visible Idle Right-Edge Wave Scrubber Alphabet Column — tap or slide any letter to activate immediately!
         if (!showSearchOverlay && activeShade == null && activeSheet == ActiveSheet.NONE) {
             var edgeStripTopInRoot by remember { mutableStateOf(0f) }
+            var edgeStripHeightPx by remember { mutableStateOf(1f) }
+            val lettersCountState = rememberUpdatedState(state.alphabetIndex.letters.size)
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight(0.76f)
                     .width(42.dp)
-                    .onGloballyPositioned { edgeStripTopInRoot = it.positionInRoot().y }
+                    .onGloballyPositioned { coords ->
+                        edgeStripTopInRoot = coords.positionInRoot().y
+                        edgeStripHeightPx = coords.size.height.toFloat().coerceAtLeast(1f)
+                    }
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            val startX = down.position.x
-                            val startY = down.position.y
-                            var activated = false
+                            val initialRootY = edgeStripTopInRoot + down.position.y
+                            val count = lettersCountState.value.coerceAtLeast(1)
+                            val idx = ((down.position.y / edgeStripHeightPx) * count).toInt().coerceIn(0, count - 1)
+                            down.consume()
+                            heldAppKey = null
+                            waveInitialIndex = idx
+                            showWaveScrubber = true
+                            edgeScrubRootY = initialRootY
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
 
                             while (true) {
                                 val event = awaitPointerEvent()
@@ -636,44 +651,48 @@ fun NullHomeScreen(
                                     edgeScrubRootY = null
                                     break
                                 }
-                                val dx = change.position.x - startX
-                                val dy = change.position.y - startY
-                                val rootY = edgeStripTopInRoot + change.position.y
-
-                                if (!activated && (dx < -12f || abs(dy) > 10f || (change.uptimeMillis - down.uptimeMillis) > 95L)) {
-                                    activated = true
-                                    heldAppKey = null
-                                    showWaveScrubber = true
-                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                }
-                                if (activated) {
-                                    change.consume()
-                                    edgeScrubRootY = rootY
-                                }
+                                change.consume()
+                                edgeScrubRootY = edgeStripTopInRoot + change.position.y
                             }
                             edgeScrubRootY = null
                         }
                     },
                 contentAlignment = Alignment.CenterEnd,
             ) {
-                if (!showWaveScrubber) {
-                    Box(
+                if (!showWaveScrubber && state.alphabetIndex.letters.isNotEmpty()) {
+                    Column(
                         modifier = Modifier
-                            .padding(end = 5.dp)
-                            .width(2.5.dp)
-                            .height(54.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.24f))
-                    )
+                            .fillMaxHeight()
+                            .padding(end = 10.dp),
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        state.alphabetIndex.letters.forEach { ch ->
+                            Text(
+                                text = ch.toString(),
+                                color = Color.White.copy(alpha = 0.46f),
+                                fontFamily = NullFonts.Mono,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
                 }
             }
         }
+
+        // Genuine Frosted Glass Backdrop layer behind Notifications, Controls, Search, and Wave Scrubber
+        FrostedGlassBackdrop(
+            blurredWallpaper = state.blurredWallpaper,
+            wallpaperPalette = state.wallpaperPalette,
+            alpha = overlayBackdropAlpha,
+        )
 
         NullHomeOverlaysHost(
             state = state,
             actions = actions,
             defaultBrowser = defaultBrowser,
             showWaveScrubber = showWaveScrubber,
+            waveInitialIndex = waveInitialIndex,
             edgeScrubRootY = edgeScrubRootY,
             showSearchOverlay = showSearchOverlay,
             activeShade = activeShade,
@@ -713,6 +732,7 @@ private fun NullHomeOverlaysHost(
     actions: NullHomeActions,
     defaultBrowser: BrowserApp?,
     showWaveScrubber: Boolean,
+    waveInitialIndex: Int,
     edgeScrubRootY: Float?,
     showSearchOverlay: Boolean,
     activeShade: ShadeMode?,
@@ -730,6 +750,7 @@ private fun NullHomeOverlaysHost(
     ) {
         WaveAlphabetScrubberOverlay(
             alphabetIndex = state.alphabetIndex,
+            initialActiveIndex = waveInitialIndex,
             externalRootTouchY = edgeScrubRootY,
             getCachedIcon = actions.getCachedIcon,
             loadIcon = actions.loadIcon,
@@ -788,6 +809,7 @@ private fun NullHomeOverlaysHost(
                 loadPackageIcon = actions.loadPackageIcon,
                 onSwitchMode = onShadeChanged,
                 onOpenNotification = actions.onOpenNotification,
+                onTriggerNotificationAction = actions.onTriggerNotificationAction,
                 onDismissNotification = actions.onDismissNotification,
                 onClearAllNotifications = actions.onClearAllNotifications,
                 onOpenPermissions = onOpenPermissions,

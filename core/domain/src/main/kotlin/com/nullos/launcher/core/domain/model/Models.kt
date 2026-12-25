@@ -63,22 +63,13 @@ data class WeatherSnapshot(
 
 data class MediaState(
     val packageName: String = "",
-    val title: String = "love.",
-    val artist: String = "wave to earth",
-    val lyricsLines: List<String> = DEFAULT_LYRICS,
+    val title: String = "",
+    val artist: String = "",
+    val lyricsLines: List<String> = emptyList(),
     val isPlaying: Boolean = false,
-    val progressFraction: Float = 0.46f,
+    val progressFraction: Float = 0f,
     val hasActiveSession: Boolean = false,
-) {
-    companion object {
-        val DEFAULT_LYRICS = listOf(
-            "i can't be your love",
-            "'cause i'm afraid i'll ruin your life",
-            "♪  while the leaves withered away",
-            "and grew again",
-        )
-    }
-}
+)
 
 data class GitHubContributions(
     val username: String = NullPreferences.DEFAULT_GITHUB_USER,
@@ -89,12 +80,21 @@ data class GitHubContributions(
     val isLoaded: Boolean = false,
 )
 
+data class NotificationActionItem(
+    val index: Int,
+    val title: String,
+    val supportsDirectReply: Boolean = false,
+    val replyHint: String = "Reply…",
+)
+
 data class InlineNotification(
     val key: String,
     val packageName: String,
     val appName: String,
     val title: String,
     val text: String,
+    val expandedLines: List<String> = emptyList(),
+    val actions: List<NotificationActionItem> = emptyList(),
     val timestampMillis: Long,
     val isSilent: Boolean = false,
     val isOngoing: Boolean = false,
@@ -164,7 +164,7 @@ data class NullPreferences(
         const val DEFAULT_QUOTE = "Edit your quote here"
         const val DEFAULT_GITHUB_USER = "ItzEvhyx"
         const val MAX_QUOTE_CHARS = 72
-        const val MAX_FAVORITES = 8
+        const val MAX_FAVORITES = 9
         const val WELCOME_SPEED_MULTIPLIER = 1.5f
 
         fun sanitizeQuote(raw: String): String {

@@ -1,20 +1,28 @@
 package com.nullos.launcher.feature.home
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -43,7 +51,11 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BatterySaver
@@ -53,6 +65,8 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NightsStay
@@ -83,6 +97,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -95,14 +110,18 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nullos.launcher.core.designsystem.R
+import com.nullos.launcher.core.designsystem.component.FrostedGlassNoise
 import com.nullos.launcher.core.designsystem.component.MonochromeCircleAppIcon
 import com.nullos.launcher.core.designsystem.component.NullMonochromeColorFilter
 import com.nullos.launcher.core.designsystem.component.NullSecondaryPillButton
+import com.nullos.launcher.core.designsystem.component.frostedGlassCard
 import com.nullos.launcher.core.designsystem.theme.NullColors
 import com.nullos.launcher.core.designsystem.theme.NullFonts
 import com.nullos.launcher.core.designsystem.theme.NullRadii
@@ -113,12 +132,8 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 
-// Hyprland-style translucent glass tint + luminous top-sheen hairline border
-private val GlassCardBg = Color(0x8A131313)
-private val GlassCardCompactBg = Color(0x73141414)
-private val GlassBorderBrush = Brush.verticalGradient(
-    listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.06f))
-)
+// Frosted glass rim highlight
+private val GlassBorderBrush = FrostedGlassNoise.cardBorderBrush
 
 @Composable
 fun UnlockRippleOverlay(
@@ -174,6 +189,7 @@ fun SystemShadeOverlay(
     loadPackageIcon: suspend (String) -> ImageBitmap?,
     onSwitchMode: (ShadeMode) -> Unit,
     onOpenNotification: (String) -> Unit,
+    onTriggerNotificationAction: (key: String, actionIndex: Int, replyText: String?) -> Unit,
     onDismissNotification: (String) -> Unit,
     onClearAllNotifications: () -> Unit,
     onOpenPermissions: () -> Unit,
@@ -231,15 +247,11 @@ fun SystemShadeOverlay(
         }
     }
 
-    // Translucent Hyprland-style dark glass (~58% opacity so blurred/bent wallpaper glows through!)
+    // Frosted Glass Backdrop is rendered by HomeScreen right beneath; keep a light frost tint here
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0x96080808), Color(0xA6070707), Color(0x99080808))
-                )
-            )
+            .background(Color(0x1608080A))
             .nestedScroll(shadeNestedScroll)
             .pointerInput(Unit) {
                 detectTapGestures { onDismissShade() }
@@ -269,9 +281,7 @@ fun SystemShadeOverlay(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(40.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x88141414))
-                    .border(1.dp, GlassBorderBrush, CircleShape)
+                    .frostedGlassCard(CircleShape, compact = true)
                     .padding(3.dp)
                     .onSizeChanged { trackWidthPx = it.width.toFloat() },
             ) {
@@ -350,6 +360,7 @@ fun SystemShadeOverlay(
                                 onDismissShade()
                                 onOpenNotification(it)
                             },
+                            onTriggerAction = onTriggerNotificationAction,
                             onDismissOne = onDismissNotification,
                             onClearAll = onClearAllNotifications,
                             onOpenPermissions = onOpenPermissions,
@@ -402,6 +413,7 @@ private fun NotificationShadeContent(
     getCachedPackageIcon: (String) -> ImageBitmap?,
     loadPackageIcon: suspend (String) -> ImageBitmap?,
     onOpenNotification: (String) -> Unit,
+    onTriggerAction: (key: String, actionIndex: Int, replyText: String?) -> Unit,
     onDismissOne: (String) -> Unit,
     onClearAll: () -> Unit,
     onOpenPermissions: () -> Unit,
@@ -460,6 +472,7 @@ private fun NotificationShadeContent(
                         getCachedPackageIcon = getCachedPackageIcon,
                         loadPackageIcon = loadPackageIcon,
                         onOpen = { onOpenNotification(item.key) },
+                        onTriggerAction = { actionIdx, reply -> onTriggerAction(item.key, actionIdx, reply) },
                         onDismiss = { onDismissOne(item.key) },
                     )
                 }
@@ -482,6 +495,7 @@ private fun NotificationShadeContent(
                             getCachedPackageIcon = getCachedPackageIcon,
                             loadPackageIcon = loadPackageIcon,
                             onOpen = { onOpenNotification(item.key) },
+                            onTriggerAction = { actionIdx, reply -> onTriggerAction(item.key, actionIdx, reply) },
                             onDismiss = { onDismissOne(item.key) },
                             compact = true,
                         )
@@ -494,9 +508,7 @@ private fun NotificationShadeContent(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 8.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x99181818))
-                        .border(1.dp, GlassBorderBrush, CircleShape)
+                        .frostedGlassCard(CircleShape)
                         .clickable(onClick = onClearAll)
                         .padding(horizontal = 18.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -510,6 +522,7 @@ private fun NotificationShadeContent(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun NotificationCardItem(
     item: InlineNotification,
@@ -517,14 +530,29 @@ private fun NotificationCardItem(
     getCachedPackageIcon: (String) -> ImageBitmap?,
     loadPackageIcon: suspend (String) -> ImageBitmap?,
     onOpen: () -> Unit,
+    onTriggerAction: (actionIndex: Int, replyText: String?) -> Unit,
     onDismiss: () -> Unit,
     compact: Boolean = false,
 ) {
+    val view = LocalView.current
     var pkgIcon by remember(item.packageName) { mutableStateOf(getCachedPackageIcon(item.packageName)) }
     if (pkgIcon == null && smallIcon == null) {
         LaunchedEffect(item.packageName) { pkgIcon = loadPackageIcon(item.packageName) }
     }
     var swipeOffsetX by remember(item.key) { mutableFloatStateOf(0f) }
+    var expanded by remember(item.key) { mutableStateOf(false) }
+    var activeReplyActionIdx by remember(item.key) { mutableStateOf<Int?>(null) }
+    var replyDraft by remember(item.key) { mutableStateOf("") }
+
+    val hasExpandableDetail = item.expandedLines.size > 1 ||
+        item.text.length > 52 ||
+        item.actions.isNotEmpty()
+
+    val relativeTime = remember(item.timestampMillis) {
+        formatRelativeNotifTime(item.timestampMillis)
+    }
+
+    val cardShape = RoundedCornerShape(if (compact) 16.dp else 20.dp)
 
     Column(
         modifier = Modifier
@@ -533,9 +561,7 @@ private fun NotificationCardItem(
                 translationX = swipeOffsetX
                 alpha = (1f - (abs(swipeOffsetX) / 420f)).coerceIn(0.25f, 1f)
             }
-            .clip(RoundedCornerShape(if (compact) 15.dp else 18.dp))
-            .background(if (compact) GlassCardCompactBg else GlassCardBg)
-            .border(1.dp, GlassBorderBrush, RoundedCornerShape(if (compact) 15.dp else 18.dp))
+            .frostedGlassCard(cardShape, compact = compact)
             .then(
                 if (item.isClearable) {
                     Modifier.pointerInput(item.key) {
@@ -549,9 +575,16 @@ private fun NotificationCardItem(
                     }
                 } else Modifier
             )
-            .clickable(onClick = onOpen)
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    expanded = !expanded
+                    if (!expanded) activeReplyActionIdx = null
+                },
+            )
             .padding(horizontal = 14.dp, vertical = if (compact) 11.dp else 13.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -560,7 +593,7 @@ private fun NotificationCardItem(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f),
             ) {
                 if (smallIcon != null) {
@@ -568,7 +601,7 @@ private fun NotificationCardItem(
                         modifier = Modifier
                             .size(22.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.12f)),
+                            .background(Color.White.copy(alpha = 0.14f)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Image(
@@ -589,29 +622,58 @@ private fun NotificationCardItem(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            if (item.isClearable) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Dismiss",
-                    tint = NullColors.InkTertiary,
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clickable(onClick = onDismiss),
+                Text(
+                    text = relativeTime,
+                    color = NullColors.InkTertiary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
                 )
             }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (hasExpandableDetail) {
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = if (expanded) "Collapse" else "Expand",
+                        tint = NullColors.InkSecondary,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                expanded = !expanded
+                                if (!expanded) activeReplyActionIdx = null
+                            }
+                            .padding(1.dp),
+                    )
+                }
+                if (item.isClearable) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss",
+                        tint = NullColors.InkTertiary,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable(onClick = onDismiss),
+                    )
+                }
+            }
         }
+
         if (item.title.isNotBlank() && item.title != item.appName) {
             Text(
                 text = item.title,
                 color = NullColors.PureWhite,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
-                maxLines = 1,
+                maxLines = if (expanded) 3 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (item.text.isNotBlank()) {
+
+        if (!expanded && item.text.isNotBlank()) {
             Text(
                 text = item.text,
                 color = NullColors.InkSecondary,
@@ -620,6 +682,157 @@ private fun NotificationCardItem(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+
+        // Hold (or tap chevron) to expand full multi-line context + real system actions (Like, Reply, Mute, Start, Reset)
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 560f),
+                expandFrom = Alignment.Top,
+            ) + fadeIn(spring(stiffness = 650f)),
+            exit = shrinkVertically(
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(spring(stiffness = 650f)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val contextLines = item.expandedLines.ifEmpty {
+                    listOfNotNull(item.text.takeIf { it.isNotBlank() })
+                }
+                if (contextLines.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        contextLines.forEach { line ->
+                            Text(
+                                text = line,
+                                color = NullColors.InkPrimary.copy(alpha = 0.90f),
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                            )
+                        }
+                    }
+                }
+
+                // Real notification actions row (Like · Reply · Mute / Start · Reset)
+                if (item.actions.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        item.actions.take(4).forEach { act ->
+                            val isReplySelected = activeReplyActionIdx == act.index
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isReplySelected) NullColors.PureWhite
+                                        else Color.White.copy(alpha = 0.12f)
+                                    )
+                                    .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
+                                    .clickable {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        if (act.supportsDirectReply) {
+                                            activeReplyActionIdx = if (isReplySelected) null else act.index
+                                        } else {
+                                            onTriggerAction(act.index, null)
+                                        }
+                                    }
+                                    .padding(horizontal = 13.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = act.title,
+                                    color = if (isReplySelected) NullColors.PureBlack else NullColors.PureWhite,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Inline Direct Reply field when a RemoteInput action (e.g. "Reply") is selected
+                val replyIdx = activeReplyActionIdx
+                if (replyIdx != null) {
+                    val replyAction = item.actions.firstOrNull { it.index == replyIdx }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CircleShape)
+                            .background(Color(0xB80A0A0C))
+                            .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
+                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (replyDraft.isEmpty()) {
+                                Text(
+                                    text = replyAction?.replyHint ?: "Reply…",
+                                    color = NullColors.InkTertiary,
+                                    fontSize = 13.sp,
+                                )
+                            }
+                            BasicTextField(
+                                value = replyDraft,
+                                onValueChange = { replyDraft = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = NullColors.PureWhite, fontSize = 13.sp),
+                                cursorBrush = SolidColor(NullColors.PureWhite),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(
+                                    onSend = {
+                                        if (replyDraft.isNotBlank()) {
+                                            onTriggerAction(replyIdx, replyDraft)
+                                            replyDraft = ""
+                                            activeReplyActionIdx = null
+                                        }
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(if (replyDraft.isNotBlank()) NullColors.PureWhite else Color.White.copy(alpha = 0.14f))
+                                .clickable(enabled = replyDraft.isNotBlank()) {
+                                    onTriggerAction(replyIdx, replyDraft)
+                                    replyDraft = ""
+                                    activeReplyActionIdx = null
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "Send reply",
+                                tint = if (replyDraft.isNotBlank()) NullColors.PureBlack else NullColors.InkTertiary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatRelativeNotifTime(timestampMillis: Long): String {
+    if (timestampMillis <= 0L) return "now"
+    val diffSec = ((System.currentTimeMillis() - timestampMillis) / 1000L).coerceAtLeast(0L)
+    return when {
+        diffSec < 60L -> "now"
+        diffSec < 3600L -> "${diffSec / 60L} min"
+        diffSec < 86400L -> "${diffSec / 3600L} hr"
+        else -> "${diffSec / 86400L}d"
     }
 }
 
@@ -735,9 +948,13 @@ private fun UpgradedControlCenterContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(64.dp)
-                        .clip(CircleShape)
-                        .background(if (state.focusModeEnabled) NullColors.PureWhite else GlassCardBg)
-                        .border(1.dp, GlassBorderBrush, CircleShape)
+                        .then(
+                            if (state.focusModeEnabled) {
+                                Modifier.clip(CircleShape).background(NullColors.PureWhite).border(1.dp, GlassBorderBrush, CircleShape)
+                            } else {
+                                Modifier.frostedGlassCard(CircleShape)
+                            }
+                        )
                         .clickable(onClick = onToggleFocus)
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -781,9 +998,7 @@ private fun UpgradedControlCenterContent(
                 modifier = Modifier
                     .weight(1f)
                     .height(158.dp)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(GlassCardBg)
-                    .border(1.dp, GlassBorderBrush, RoundedCornerShape(28.dp))
+                    .frostedGlassCard(RoundedCornerShape(28.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -808,9 +1023,7 @@ private fun UpgradedControlCenterContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(GlassCardBg)
-                .border(1.dp, GlassBorderBrush, RoundedCornerShape(26.dp))
+                .frostedGlassCard(RoundedCornerShape(26.dp))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -820,7 +1033,7 @@ private fun UpgradedControlCenterContent(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Rotating Grooved Vinyl with circular album cover label in the center
+            // Rotating Grooved Vinyl with circular album cover label in the center (only when playing)
             Box(
                 modifier = Modifier
                     .size(88.dp)
@@ -833,7 +1046,7 @@ private fun UpgradedControlCenterContent(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (albumArt != null) {
+                if (mediaState.isPlaying && albumArt != null) {
                     Image(
                         bitmap = albumArt,
                         contentDescription = mediaState.title,
@@ -860,22 +1073,46 @@ private fun UpgradedControlCenterContent(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = mediaState.title,
-                        color = NullColors.PureWhite,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = mediaState.artist,
-                        color = NullColors.InkSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                if (!mediaState.isPlaying && mediaState.title.isBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = NullColors.InkSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Nothing is playing right now",
+                            color = NullColors.InkSecondary,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.5.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = mediaState.title.ifBlank { "Nothing is playing right now" },
+                            color = NullColors.PureWhite,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (mediaState.artist.isNotBlank()) {
+                            Text(
+                                text = mediaState.artist,
+                                color = NullColors.InkSecondary,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
 
                 Box(
@@ -885,12 +1122,14 @@ private fun UpgradedControlCenterContent(
                         .clip(CircleShape)
                         .background(Color.White.copy(alpha = 0.16f))
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(mediaState.progressFraction.coerceIn(0.04f, 1f))
-                            .fillMaxHeight()
-                            .background(NullColors.PureWhite)
-                    )
+                    if (mediaState.isPlaying || mediaState.progressFraction > 0.01f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(mediaState.progressFraction.coerceIn(0.04f, 1f))
+                                .fillMaxHeight()
+                                .background(NullColors.PureWhite)
+                        )
+                    }
                 }
 
                 Row(
@@ -929,9 +1168,7 @@ private fun UpgradedControlCenterContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(GlassCardBg)
-                    .border(1.dp, GlassBorderBrush, RoundedCornerShape(22.dp))
+                    .frostedGlassCard(RoundedCornerShape(22.dp))
                     .clickable(onClick = onOpenWeLife)
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -990,9 +1227,7 @@ private fun StandaloneVerticalLiquidSlider(
     Box(
         modifier = modifier
             .height(176.dp)
-            .clip(RoundedCornerShape(NullRadii.controlSlider))
-            .background(Color(0x88141414))
-            .border(1.dp, GlassBorderBrush, RoundedCornerShape(NullRadii.controlSlider))
+            .frostedGlassCard(RoundedCornerShape(NullRadii.controlSlider), compact = true)
             .onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
@@ -1037,9 +1272,13 @@ private fun MatteCircleToggle(
     Box(
         modifier = modifier
             .height(82.dp)
-            .clip(CircleShape)
-            .background(if (active) NullColors.PureWhite else GlassCardBg)
-            .border(1.dp, GlassBorderBrush, CircleShape)
+            .then(
+                if (active) {
+                    Modifier.clip(CircleShape).background(NullColors.PureWhite).border(1.dp, GlassBorderBrush, CircleShape)
+                } else {
+                    Modifier.frostedGlassCard(CircleShape)
+                }
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {

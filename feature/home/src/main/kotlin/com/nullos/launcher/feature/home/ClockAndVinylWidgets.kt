@@ -30,7 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Thunderstorm
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
@@ -197,8 +198,8 @@ fun TopWidgetPager(
 }
 
 /**
- * Dense Edge-to-Edge Monochrome GitHub Contributions Heatmap Widget (Page 3 of Top Widget Pager).
- * Big crisp squares with hairline gaps and zero header/label clutter.
+ * Dense Monochrome GitHub Contributions Heatmap Widget (Page 3 of Top Widget Pager).
+ * Scaled-down crisp grid squares under a soft dark overlay with the total contributions count on top.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -208,23 +209,37 @@ fun GitHubContributionsWidget(
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val formattedCount = remember(data.totalLastYear) {
+        if (data.totalLastYear > 0) {
+            java.text.NumberFormat.getIntegerInstance(Locale.US).format(data.totalLastYear)
+        } else {
+            "—"
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0x6E0A0A0A))
-            .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0x8808080A))
+            .border(1.dp, NullColors.BorderGlass, RoundedCornerShape(16.dp))
             .combinedClickable(
                 onClick = onTap,
                 onLongClick = onLongPress,
-            )
-            .padding(6.dp),
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        // Scaled-down dense square contribution matrix
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+        ) {
             val rows = 7
             val gap = 1.6.dp.toPx()
-            val cellByH = ((size.height - gap * (rows - 1)) / rows).coerceAtLeast(4f)
-            val cols = kotlin.math.ceil(((size.width + gap) / (cellByH + gap)).toDouble()).toInt().coerceIn(14, 32)
+            val maxCellPx = 9.8.dp.toPx()
+            val cellByH = ((size.height - gap * (rows - 1)) / rows).coerceIn(4f, maxCellPx)
+            val cols = kotlin.math.ceil(((size.width + gap) / (cellByH + gap)).toDouble()).toInt().coerceIn(18, 32)
             val cell = minOf(cellByH, ((size.width - gap * (cols - 1)) / cols).coerceAtLeast(4f))
             val totalCells = cols * rows
             val paddedLevels = if (data.recentLevels.size >= totalCells) {
@@ -237,18 +252,18 @@ fun GitHubContributionsWidget(
             val totalGridH = rows * cell + (rows - 1) * gap
             val startX = (size.width - totalGridW) / 2f
             val startY = (size.height - totalGridH) / 2f
-            val corner = 1.6.dp.toPx()
+            val corner = 1.5.dp.toPx()
 
             for (c in 0 until cols) {
                 for (r in 0 until rows) {
                     val idx = c * rows + r
                     val level = paddedLevels.getOrElse(idx) { 0 }
                     val tileColor = when (level) {
-                        0 -> Color(0xFF1E1E1E)
-                        1 -> Color(0xFF4C4C4C)
-                        2 -> Color(0xFF848484)
-                        3 -> Color(0xFFC2C2C2)
-                        else -> Color(0xFFF4F4F4)
+                        0 -> Color(0xFF1D1D1F)
+                        1 -> Color(0xFF47474A)
+                        2 -> Color(0xFF7D7D82)
+                        3 -> Color(0xFFB8B8BD)
+                        else -> Color(0xFFF0F0F2)
                     }
                     drawRoundRect(
                         color = tileColor,
@@ -257,6 +272,42 @@ fun GitHubContributionsWidget(
                         cornerRadius = CornerRadius(corner, corner),
                     )
                 }
+            }
+        }
+
+        // Smooth dark overlay on top so the grid glows subtly beneath the contribution count
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xB8050507),
+                            Color(0x88060608),
+                            Color(0x52060608),
+                        ),
+                    )
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = formattedCount,
+                    color = NullColors.PureWhite,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 30.sp,
+                    letterSpacing = (-0.8).sp,
+                )
+                Text(
+                    text = "contributions",
+                    color = NullColors.InkSecondary,
+                    fontFamily = NullFonts.Mono,
+                    fontSize = 10.5.sp,
+                    letterSpacing = 0.8.sp,
+                )
             }
         }
     }
@@ -803,11 +854,12 @@ fun RealVinylLyricsWidget(
                     .height(114.dp)
                     .shadow(elevation = 8.dp, shape = RoundedCornerShape(5.dp))
                     .clip(RoundedCornerShape(5.dp))
-                    .background(Color(0xFF1D1D1D))
-                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(5.dp)),
-                contentAlignment = Alignment.CenterStart,
+                    .background(Color(0xFF1A1A1C))
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(5.dp)),
+                contentAlignment = Alignment.Center,
             ) {
-                if (albumArt != null) {
+                // Only show artwork when music is actively playing; stay completely empty when idle
+                if (mediaState.isPlaying && albumArt != null) {
                     Image(
                         bitmap = albumArt,
                         contentDescription = mediaState.title,
@@ -815,42 +867,61 @@ fun RealVinylLyricsWidget(
                         colorFilter = NullMonochromeColorFilter,
                         modifier = Modifier.fillMaxSize(),
                     )
-                } else {
-                    Text(
-                        text = mediaState.artist.replace(" ", "\n"),
-                        color = NullColors.InkPrimary,
-                        fontFamily = NullFonts.Serif,
-                        fontSize = 10.sp,
-                        lineHeight = 12.sp,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 7.dp),
-                    )
                 }
             }
         }
 
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            mediaState.lyricsLines.take(4).forEachIndexed { idx, line ->
+        if (!mediaState.isPlaying) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MusicNote,
+                    contentDescription = null,
+                    tint = NullColors.InkSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
                 Text(
-                    text = line,
-                    color = when (idx) {
-                        0 -> NullColors.PureWhite
-                        1 -> NullColors.InkSecondary
-                        else -> NullColors.InkTertiary
-                    },
+                    text = "Nothing is playing right now",
+                    color = NullColors.InkSecondary,
                     fontFamily = NullFonts.Serif,
-                    fontSize = when (idx) {
-                        0 -> 16.sp
-                        1 -> 14.sp
-                        else -> 12.5.sp
-                    },
-                    maxLines = 1,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        } else {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val activeLines = mediaState.lyricsLines.ifEmpty {
+                    listOfNotNull(
+                        mediaState.title.takeIf { it.isNotBlank() },
+                        mediaState.artist.takeIf { it.isNotBlank() },
+                    )
+                }
+                activeLines.take(4).forEachIndexed { idx, line ->
+                    Text(
+                        text = line,
+                        color = when (idx) {
+                            0 -> NullColors.PureWhite
+                            1 -> NullColors.InkSecondary
+                            else -> NullColors.InkTertiary
+                        },
+                        fontFamily = NullFonts.Serif,
+                        fontSize = when (idx) {
+                            0 -> 16.sp
+                            1 -> 14.sp
+                            else -> 12.5.sp
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

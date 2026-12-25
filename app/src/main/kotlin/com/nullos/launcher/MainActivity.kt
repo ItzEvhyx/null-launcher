@@ -187,6 +187,7 @@ private fun NullLauncherRoot(
     val mediaState by viewModel.mediaState.collectAsStateWithLifecycle()
     val albumArt by viewModel.albumArt.collectAsStateWithLifecycle()
     val blurredWallpaper by viewModel.blurredWallpaper.collectAsStateWithLifecycle()
+    val wallpaperPalette by viewModel.wallpaperPalette.collectAsStateWithLifecycle()
     val githubContributions by viewModel.githubContributions.collectAsStateWithLifecycle()
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
     val notificationSmallIcons by viewModel.notificationSmallIcons.collectAsStateWithLifecycle()
@@ -310,6 +311,7 @@ private fun NullLauncherRoot(
                         mediaState = mediaState,
                         albumArt = albumArt,
                         blurredWallpaper = blurredWallpaper,
+                        wallpaperPalette = wallpaperPalette,
                         githubContributions = githubContributions,
                         notifications = notifications,
                         notificationSmallIcons = notificationSmallIcons,
@@ -346,6 +348,7 @@ private fun NullLauncherRoot(
                         onWebSearch = viewModel::performWebSearch,
                         onOpenNullSettings = viewModel::openSettings,
                         onOpenNotification = viewModel::openNotification,
+                        onTriggerNotificationAction = viewModel::triggerNotificationAction,
                         onDismissNotification = viewModel::dismissNotification,
                         onClearAllNotifications = viewModel::clearAllNotifications,
                         onSetBrightness = viewModel::setBrightness,

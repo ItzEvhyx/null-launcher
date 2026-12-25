@@ -25,10 +25,9 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Loads the user's live Android wallpaper into a downscaled GPU-friendly ImageBitmap
- * (only when the user opts into Wallpaper Glass Blur permission) so Null Launcher can
- * render true Hyprland-style blurred translucent glass on OEMs whose SurfaceFlinger
- * disables cross-window blur for third-party windows.
+ * Loads the user's live Android wallpaper palette (zero permissions required via WallpaperColors)
+ * AND downscaled GPU-friendly ImageBitmap (when Wallpaper Glass Blur permission is granted)
+ * so Null Launcher renders genuine frosted glass across all Android devices and OEMs.
  */
 @Singleton
 class WallpaperBlurBridge @Inject constructor(
@@ -39,6 +38,9 @@ class WallpaperBlurBridge @Inject constructor(
 
     private val _wallpaperBitmap = MutableStateFlow<ImageBitmap?>(null)
     val wallpaperBitmap: StateFlow<ImageBitmap?> = _wallpaperBitmap.asStateFlow()
+
+    private val _wallpaperPalette = MutableStateFlow<List<Int>>(emptyList())
+    val wallpaperPalette: StateFlow<List<Int>> = _wallpaperPalette.asStateFlow()
 
     private val wallpaperChangedReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -62,6 +64,18 @@ class WallpaperBlurBridge @Inject constructor(
     @SuppressLint("MissingPermission")
     fun refreshWallpaper() {
         scope.launch {
+            // 1. Always read live wallpaper colors (works with ZERO permissions on Android 8.1+)
+            val palette = runCatching {
+                val wc = wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+                buildList {
+                    wc?.primaryColor?.toArgb()?.let { add(it) }
+                    wc?.secondaryColor?.toArgb()?.let { add(it) }
+                    wc?.tertiaryColor?.toArgb()?.let { add(it) }
+                }
+            }.getOrDefault(emptyList())
+            _wallpaperPalette.value = palette
+
+            // 2. Read full live wallpaper drawable when user opted into Wallpaper Glass Blur
             if (!Environment.isExternalStorageManager()) {
                 _wallpaperBitmap.value = null
                 return@launch

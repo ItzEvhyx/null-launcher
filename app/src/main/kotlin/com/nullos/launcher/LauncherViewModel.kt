@@ -1,9 +1,11 @@
 package com.nullos.launcher
 
+import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.qualifiers.ApplicationContext
 import com.nullos.launcher.core.data.prefs.NullPreferencesRepository
 import com.nullos.launcher.core.domain.model.AlphabetIndex
 import com.nullos.launcher.core.domain.model.AppEntry
@@ -53,6 +55,7 @@ enum class LauncherRoute {
 
 @HiltViewModel
 class LauncherViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val preferencesRepository: NullPreferencesRepository,
     private val appCatalogRepository: AppCatalogRepository,
     private val launcherAppsBridge: LauncherAppsBridge,
@@ -96,6 +99,7 @@ class LauncherViewModel @Inject constructor(
     val mediaState: StateFlow<MediaState> = mediaSessionBridge.mediaState
     val albumArt: StateFlow<ImageBitmap?> = mediaSessionBridge.albumArt
     val blurredWallpaper: StateFlow<ImageBitmap?> = wallpaperBlurBridge.wallpaperBitmap
+    val wallpaperPalette: StateFlow<List<Int>> = wallpaperBlurBridge.wallpaperPalette
     val githubContributions: StateFlow<GitHubContributions> = githubRepository.contributions
     val notifications: StateFlow<List<InlineNotification>> = NotificationStore.notifications
     val notificationSmallIcons: StateFlow<Map<String, ImageBitmap>> = NotificationStore.smallIconsByKey
@@ -297,7 +301,11 @@ class LauncherViewModel @Inject constructor(
     }
 
     fun openNotification(key: String) {
-        NotificationStore.open(key)
+        NotificationStore.open(appContext, key)
+    }
+
+    fun triggerNotificationAction(key: String, actionIndex: Int, replyText: String?) {
+        NotificationStore.triggerAction(appContext, key, actionIndex, replyText)
     }
 
     fun dismissNotification(key: String) = NotificationStore.dismiss(key)
