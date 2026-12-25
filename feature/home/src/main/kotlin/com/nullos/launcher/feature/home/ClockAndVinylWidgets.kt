@@ -114,16 +114,6 @@ fun TopWidgetPager(
 ) {
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 3 })
     val view = LocalView.current
-    var nowTime by remember { mutableStateOf(LocalTime.now()) }
-    var nowDate by remember { mutableStateOf(LocalDate.now()) }
-
-    LaunchedEffect(Unit) {
-        while (true) {
-            nowTime = LocalTime.now()
-            nowDate = LocalDate.now()
-            delay(15_000L)
-        }
-    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -137,26 +127,16 @@ fun TopWidgetPager(
         ) { page ->
             when (page) {
                 0 -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .combinedClickable(
-                                onClick = onTapClock,
-                                onLongClick = {
-                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                    onLongPressClock()
-                                },
-                            ),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        ClockStyleRenderer(
-                            style = clockStyle,
-                            time = nowTime,
-                            date = nowDate,
-                            weather = weather,
-                            use24Hour = use24HourClock,
-                        )
-                    }
+                    LiveClockWidgetPage(
+                        clockStyle = clockStyle,
+                        use24HourClock = use24HourClock,
+                        weather = weather,
+                        onTapClock = onTapClock,
+                        onLongPressClock = {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            onLongPressClock()
+                        },
+                    )
                 }
                 1 -> {
                     RealVinylLyricsWidget(
@@ -194,6 +174,45 @@ fun TopWidgetPager(
                 )
             }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LiveClockWidgetPage(
+    clockStyle: ClockStyle,
+    use24HourClock: Boolean,
+    weather: WeatherSnapshot,
+    onTapClock: () -> Unit,
+    onLongPressClock: () -> Unit,
+) {
+    var nowTime by remember { mutableStateOf(LocalTime.now()) }
+    var nowDate by remember { mutableStateOf(LocalDate.now()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowTime = LocalTime.now()
+            nowDate = LocalDate.now()
+            delay(15_000L)
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .combinedClickable(
+                onClick = onTapClock,
+                onLongClick = onLongPressClock,
+            ),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        ClockStyleRenderer(
+            style = clockStyle,
+            time = nowTime,
+            date = nowDate,
+            weather = weather,
+            use24Hour = use24HourClock,
+        )
     }
 }
 
@@ -815,15 +834,15 @@ fun RealVinylLyricsWidget(
     onTapWidget: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val rotation = if (mediaState.isPlaying) {
+    val rotationState = if (mediaState.isPlaying) {
         val infinite = rememberInfiniteTransition(label = "vinylSpin")
         infinite.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(tween(9_000, easing = LinearEasing), RepeatMode.Restart),
             label = "vinylDeg",
-        ).value
-    } else 0f
+        )
+    } else null
 
     Row(
         modifier = modifier
@@ -845,7 +864,7 @@ fun RealVinylLyricsWidget(
                 modifier = Modifier
                     .size(114.dp)
                     .offset(x = (-12).dp, y = 0.dp)
-                    .graphicsLayer { rotationZ = rotation },
+                    .graphicsLayer { rotationZ = rotationState?.value ?: 0f },
             )
 
             Box(

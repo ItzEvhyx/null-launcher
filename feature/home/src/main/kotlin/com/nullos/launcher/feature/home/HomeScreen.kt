@@ -1,10 +1,16 @@
 package com.nullos.launcher.feature.home
 
+import android.graphics.Rect
 import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,9 +24,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,24 +64,29 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -110,12 +123,16 @@ import com.nullos.launcher.core.domain.model.PermissionState
 import com.nullos.launcher.core.domain.model.WeatherSnapshot
 import com.nullos.launcher.core.domain.model.WebSearchPreview
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
 enum class ActiveSheet { NONE, EDIT_QUOTE, CLOCK_STYLES, BROWSER_PICKER, MUSIC_APP_PICKER, PERMISSIONS, EDIT_GITHUB }
 
+@Stable
 data class NullHomeUiState(
     val preferences: NullPreferences,
     val allApps: List<AppEntry>,
@@ -138,10 +155,10 @@ data class NullHomeUiState(
     val musicApps: List<MusicApp>,
     val weLifePackage: String,
     val unlockRippleNonce: Int,
-    val homeResetNonce: Int,
     val externalSheetRequest: ActiveSheet,
 )
 
+@Immutable
 data class NullHomeActions(
     val onClearExternalSheetRequest: () -> Unit,
     val onOverlayBlurChanged: (Boolean) -> Unit,
@@ -150,12 +167,12 @@ data class NullHomeActions(
     val getCachedPackageIcon: (String) -> ImageBitmap?,
     val loadPackageIcon: suspend (String) -> ImageBitmap?,
     val fetchWebPreview: suspend (String) -> WebSearchPreview,
-    val getShortcuts: (ComponentKey) -> List<AppShortcutItem>,
+    val loadShortcuts: suspend (ComponentKey) -> List<AppShortcutItem>,
     val onOpenClockApp: () -> Unit,
     val onOpenGitHubApp: () -> Unit,
     val onSaveGitHubUsername: (String) -> Unit,
     val onOpenWeLife: () -> Unit,
-    val onLaunchApp: (ComponentKey) -> Unit,
+    val onLaunchApp: (ComponentKey, View?, Rect?) -> Unit,
     val onLaunchShortcut: (AppShortcutItem) -> Unit,
     val onUnpinFavorite: (ComponentKey) -> Unit,
     val onMoveFavorite: (ComponentKey, Int) -> Unit,
@@ -186,6 +203,7 @@ data class NullHomeActions(
 @Composable
 fun NullHomeScreen(
     state: NullHomeUiState,
+    homeResetEvents: SharedFlow<Unit>,
     actions: NullHomeActions,
 ) {
     val view = LocalView.current
@@ -209,47 +227,44 @@ fun NullHomeScreen(
         }
     }
 
-    // Track the initial homeResetNonce so re-mounting Home after returning from Settings
-    // NEVER wipes an incoming externalSheetRequest (e.g. Permissions, Clock Style, Edit Quote)!
-    var lastHandledResetNonce by remember { mutableStateOf(state.homeResetNonce) }
-    LaunchedEffect(state.homeResetNonce) {
-        if (state.homeResetNonce > lastHandledResetNonce) {
-            lastHandledResetNonce = state.homeResetNonce
-            showWaveScrubber = false
-            edgeScrubRootY = null
-            showSearchOverlay = false
-            activeShade = null
-            heldAppKey = null
-            activeSheet = ActiveSheet.NONE
+    // Event-driven Home reset: ONLY mutates state if an overlay/sheet is actually open (ZERO recompositions on idle Home return!)
+    LaunchedEffect(homeResetEvents) {
+        homeResetEvents.collect {
+            if (showWaveScrubber) showWaveScrubber = false
+            if (edgeScrubRootY != null) edgeScrubRootY = null
+            if (showSearchOverlay) showSearchOverlay = false
+            if (activeShade != null) activeShade = null
+            if (heldAppKey != null) heldAppKey = null
+            if (activeSheet != ActiveSheet.NONE) activeSheet = ActiveSheet.NONE
         }
     }
 
     val isFullScreenOverlay = showWaveScrubber || showSearchOverlay || activeShade != null
     val isOverlayOpen = isFullScreenOverlay || activeSheet != ActiveSheet.NONE
-    val shouldBlurWallpaper = isFullScreenOverlay
-    LaunchedEffect(shouldBlurWallpaper) {
-        actions.onOverlayBlurChanged(shouldBlurWallpaper)
+    // Only invoke WindowManager blur fallback when pre-blurred wallpaper texture is unavailable
+    val shouldUseWindowBlur = isFullScreenOverlay && state.blurredWallpaper == null
+    LaunchedEffect(shouldUseWindowBlur) {
+        actions.onOverlayBlurChanged(shouldUseWindowBlur)
     }
 
-    // Keep Home 100% sharp & visible when a bottom sheet (e.g. Edit Quote) is open;
-    // only softly blur/scale Home behind full-screen overlays (Shades, Search, Wave Scrubber).
-    val homeScale by animateFloatAsState(
-        targetValue = if (isFullScreenOverlay) 1.04f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
+    // Deferred State<Float> transforms read ONLY inside graphicsLayer{} -> ZERO full-screen recompositions at 120Hz!
+    val homeScaleState = animateFloatAsState(
+        targetValue = if (isFullScreenOverlay) 0.955f else 1f,
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 360f),
         label = "homeScale",
     )
-    val homeAlpha by animateFloatAsState(
+    val homeAlphaState = animateFloatAsState(
         targetValue = when {
-            showWaveScrubber || showSearchOverlay -> 0.16f
-            activeShade != null -> 0.20f
+            showWaveScrubber || showSearchOverlay -> 0.14f
+            activeShade != null -> 0.18f
             else -> 1f
         },
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
+        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
         label = "homeAlpha",
     )
-    val liveWallpaperBlurAlpha by animateFloatAsState(
+    val liveWallpaperBlurAlphaState = animateFloatAsState(
         targetValue = if (isFullScreenOverlay) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
         label = "liveWallpaperBlurAlpha",
     )
 
@@ -329,9 +344,9 @@ fun NullHomeScreen(
                 }
             },
     ) {
-        // Optional Live Blurred Wallpaper behind full-screen overlays (when Wallpaper Glass Blur is granted)
+        // Pre-blurred wallpaper bitmap (blurred ONCE off-thread in WallpaperBlurBridge -> 0ms GPU blur cost per frame!)
         val liveWall = state.blurredWallpaper
-        if (liveWall != null && liveWallpaperBlurAlpha > 0.01f) {
+        if (liveWall != null) {
             Image(
                 bitmap = liveWall,
                 contentDescription = null,
@@ -339,35 +354,32 @@ fun NullHomeScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = liveWallpaperBlurAlpha
-                        scaleX = 1.06f
-                        scaleY = 1.06f
-                    }
-                    .blur(28.dp, BlurredEdgeTreatment.Unbounded),
+                        alpha = liveWallpaperBlurAlphaState.value
+                        scaleX = 1.04f
+                        scaleY = 1.04f
+                    },
             )
         }
 
-        // HOME LAYER — Stays 100% sharp & visible behind bottom sheets (Edit Quote, Clock Styles, etc.);
-        // only blurs + touch-locks behind full-screen Shades / Search / Wave Scrubber!
+        // HOME LAYER — Smooth depth push-back + zero per-frame Modifier.blur() GPU overhead!
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = homeScale
-                    scaleY = homeScale
-                    alpha = homeAlpha
+                    val s = homeScaleState.value
+                    scaleX = s
+                    scaleY = s
+                    alpha = homeAlphaState.value
                 }
                 .then(
                     if (isFullScreenOverlay) {
-                        Modifier
-                            .blur(22.dp, BlurredEdgeTreatment.Unbounded)
-                            .pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
-                                    }
+                        Modifier.pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
                                 }
                             }
+                        }
                     } else Modifier
                 )
                 .nestedScroll(homeNestedScroll)
@@ -453,7 +465,13 @@ fun NullHomeScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Zone 3: Scaled Favorites Waterfall (up to 9 apps · tap hit area strictly limited to app logo/icon!)
+                // Zone 3: Scaled Favorites Waterfall (up to 9 apps · tactile icon press/launch feedback + icon-origin app reveal!)
+                val notifCountsByPkg = remember(state.notifications) {
+                    state.notifications
+                        .filter { !it.isOngoing }
+                        .groupingBy { it.packageName }
+                        .eachCount()
+                }
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
@@ -463,152 +481,42 @@ fun NullHomeScreen(
                 ) {
                     items(state.favorites, key = { it.key.stableId }) { app ->
                         val isHeld = heldAppKey?.stableId == app.key.stableId
-                        var bmp by remember(app.key.stableId) { mutableStateOf(actions.getCachedIcon(app.key)) }
-                        if (bmp == null) {
-                            LaunchedEffect(app.key.stableId) { bmp = actions.loadIcon(app.key) }
-                        }
-                        val badgeCount = state.notifications.count { it.packageName == app.key.packageName && !it.isOngoing }
-
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (isHeld) Color.White.copy(alpha = 0.09f) else Color.Transparent)
-                                    .padding(
-                                        horizontal = if (isHeld) 10.dp else 2.dp,
-                                        vertical = if (isHeld) 8.dp else 2.dp,
-                                    ),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    // Strict Icon-Only Tap Hit Area — only tapping the circular app logo opens the app!
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .combinedClickable(
-                                                onClick = {
-                                                    if (isHeld) {
-                                                        heldAppKey = null
-                                                    } else {
-                                                        heldAppKey = null
-                                                        actions.onLaunchApp(app.key)
-                                                    }
-                                                },
-                                                onLongClick = {
-                                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                                    heldAppKey = if (isHeld) null else app.key
-                                                },
-                                            ),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        MonochromeCircleAppIcon(
-                                            bitmap = bmp,
-                                            fallbackLetter = app.displayLabel,
-                                            size = 30.dp,
-                                        )
-                                    }
-
-                                    // Label does NOT launch the app on tap (long-press still toggles quick options)
-                                    Text(
-                                        text = app.displayLabel,
-                                        color = NullColors.InkPrimary,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 16.5.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.combinedClickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null,
-                                            onClick = { heldAppKey = null },
-                                            onLongClick = {
-                                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                                                heldAppKey = if (isHeld) null else app.key
-                                            },
-                                        ),
-                                    )
-                                }
-
-                                if (isHeld) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.KeyboardArrowUp,
-                                            contentDescription = "Move up",
-                                            tint = NullColors.InkSecondary,
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(CircleShape)
-                                                .clickable { actions.onMoveFavorite(app.key, -1) }
-                                                .padding(2.dp),
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                                            contentDescription = "Move down",
-                                            tint = NullColors.InkSecondary,
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clip(CircleShape)
-                                                .clickable { actions.onMoveFavorite(app.key, +1) }
-                                                .padding(2.dp),
-                                        )
-                                    }
-                                } else if (badgeCount > 0) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(20.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.14f))
-                                            .border(1.dp, NullColors.BorderGlass, CircleShape),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = badgeCount.toString(),
-                                            color = NullColors.PureWhite,
-                                            fontFamily = NullFonts.Mono,
-                                            fontSize = 10.sp,
-                                        )
-                                    }
-                                }
-                            }
-
-                            AnimatedVisibility(
-                                visible = isHeld,
-                                enter = expandVertically(
-                                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
-                                    expandFrom = Alignment.Top,
-                                ) + fadeIn(spring(stiffness = 700f)),
-                                exit = shrinkVertically(
-                                    animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f),
-                                    shrinkTowards = Alignment.Top,
-                                ) + fadeOut(spring(stiffness = 700f)),
-                            ) {
-                                HoldAppDropdownPanel(
-                                    shortcuts = remember(app.key.stableId) { actions.getShortcuts(app.key) },
-                                    onLaunchShortcut = {
-                                        heldAppKey = null
-                                        actions.onLaunchShortcut(it)
-                                    },
-                                    onUnpin = {
-                                        heldAppKey = null
-                                        actions.onUnpinFavorite(app.key)
-                                    },
-                                    onAppInfo = {
-                                        heldAppKey = null
-                                        actions.onOpenAppInfo(app.key)
-                                    },
-                                    onUninstall = {
-                                        heldAppKey = null
-                                        actions.onUninstallApp(app.key)
-                                    },
-                                )
-                            }
-                        }
+                        FavoriteAppRow(
+                            app = app,
+                            isHeld = isHeld,
+                            badgeCount = notifCountsByPkg[app.key.packageName] ?: 0,
+                            getCachedIcon = actions.getCachedIcon,
+                            loadIcon = actions.loadIcon,
+                            loadShortcuts = actions.loadShortcuts,
+                            onLaunchApp = { anchorView, bounds ->
+                                heldAppKey = null
+                                actions.onLaunchApp(app.key, anchorView, bounds)
+                            },
+                            onToggleHold = {
+                                heldAppKey = if (isHeld) null else app.key
+                            },
+                            onClearHold = { heldAppKey = null },
+                            onMoveFavorite = { delta -> actions.onMoveFavorite(app.key, delta) },
+                            onLaunchShortcut = {
+                                heldAppKey = null
+                                actions.onLaunchShortcut(it)
+                            },
+                            onUnpin = {
+                                heldAppKey = null
+                                actions.onUnpinFavorite(app.key)
+                            },
+                            onAppInfo = {
+                                heldAppKey = null
+                                actions.onOpenAppInfo(app.key)
+                            },
+                            onUninstall = {
+                                heldAppKey = null
+                                actions.onUninstallApp(app.key)
+                            },
+                            modifier = Modifier.animateItem(
+                                placementSpec = spring(dampingRatio = 0.86f, stiffness = 420f),
+                            ),
+                        )
                     }
                 }
 
@@ -657,7 +565,8 @@ fun NullHomeScreen(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight(0.76f)
-                    .width(42.dp)
+                    .width(48.dp)
+                    .systemGestureExclusion()
                     .onGloballyPositioned { coords ->
                         edgeStripTopInRoot = coords.positionInRoot().y
                         edgeStripHeightPx = coords.size.height.toFloat().coerceAtLeast(1f)
@@ -694,7 +603,7 @@ fun NullHomeScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .padding(end = 10.dp),
+                            .padding(end = 13.dp),
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.SpaceEvenly,
                     ) {
@@ -772,10 +681,12 @@ private fun NullHomeOverlaysHost(
     onOpenPermissions: () -> Unit,
     onRequestMusicPicker: () -> Unit,
 ) {
+    val overlayScope = rememberCoroutineScope()
+
     AnimatedVisibility(
         visible = showWaveScrubber,
-        enter = fadeIn(spring(stiffness = 700f)),
-        exit = fadeOut(spring(stiffness = 700f)),
+        enter = fadeIn(tween(170, easing = FastOutSlowInEasing)),
+        exit = fadeOut(tween(145, easing = FastOutSlowInEasing)),
     ) {
         WaveAlphabetScrubberOverlay(
             alphabetIndex = state.alphabetIndex,
@@ -783,9 +694,13 @@ private fun NullHomeOverlaysHost(
             externalRootTouchY = edgeScrubRootY,
             getCachedIcon = actions.getCachedIcon,
             loadIcon = actions.loadIcon,
-            onLaunchApp = {
-                onCloseScrubber()
-                actions.onLaunchApp(it)
+            onLaunchApp = { key, anchorView, bounds ->
+                actions.onLaunchApp(key, anchorView, bounds)
+                // Dismiss smoothly after the OS app-reveal transition has covered the screen (zero Home flash!)
+                overlayScope.launch {
+                    delay(260L)
+                    onCloseScrubber()
+                }
             },
             onOpenSearch = onOpenSearchFromScrubber,
             onDismiss = onCloseScrubber,
@@ -794,8 +709,10 @@ private fun NullHomeOverlaysHost(
 
     AnimatedVisibility(
         visible = showSearchOverlay,
-        enter = slideInVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 680f)) { it / 10 } + fadeIn(spring(stiffness = 700f)),
-        exit = slideOutVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 720f)) { it / 10 } + fadeOut(spring(stiffness = 700f)),
+        enter = slideInVertically(spring(dampingRatio = 0.90f, stiffness = 360f)) { it / 14 } +
+            fadeIn(tween(180, easing = FastOutSlowInEasing)),
+        exit = slideOutVertically(tween(160, easing = FastOutSlowInEasing)) { it / 14 } +
+            fadeOut(tween(145, easing = FastOutSlowInEasing)),
     ) {
         HybridSearchOverlay(
             allApps = state.allApps,
@@ -805,7 +722,13 @@ private fun NullHomeOverlaysHost(
             getCachedPackageIcon = actions.getCachedPackageIcon,
             loadPackageIcon = actions.loadPackageIcon,
             fetchWebPreview = actions.fetchWebPreview,
-            onLaunchApp = actions.onLaunchApp,
+            onLaunchApp = { key, anchorView, bounds ->
+                actions.onLaunchApp(key, anchorView, bounds)
+                overlayScope.launch {
+                    delay(260L)
+                    onCloseSearch()
+                }
+            },
             onWebSearch = { q ->
                 if (state.preferences.defaultBrowserPackage.isNullOrBlank()) {
                     onRequestBrowserPicker(q)
@@ -821,8 +744,10 @@ private fun NullHomeOverlaysHost(
 
     AnimatedVisibility(
         visible = activeShade != null,
-        enter = slideInVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 650f)) { -it / 8 } + fadeIn(spring(stiffness = 700f)),
-        exit = slideOutVertically(spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 720f)) { -it / 8 } + fadeOut(spring(stiffness = 700f)),
+        enter = slideInVertically(spring(dampingRatio = 0.90f, stiffness = 340f)) { -it / 12 } +
+            fadeIn(tween(180, easing = FastOutSlowInEasing)),
+        exit = slideOutVertically(tween(165, easing = FastOutSlowInEasing)) { -it / 14 } +
+            fadeOut(tween(150, easing = FastOutSlowInEasing)),
     ) {
         activeShade?.let { shadeMode ->
             SystemShadeOverlay(
@@ -1141,6 +1066,241 @@ private fun SignalBarsGlyph(bars: Int) {
                 topLeft = Offset(i * (barW + gap), size.height - h),
                 size = Size(barW, h),
                 cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx()),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FavoriteAppRow(
+    app: AppEntry,
+    isHeld: Boolean,
+    badgeCount: Int,
+    getCachedIcon: (ComponentKey) -> ImageBitmap?,
+    loadIcon: suspend (ComponentKey) -> ImageBitmap?,
+    loadShortcuts: suspend (ComponentKey) -> List<AppShortcutItem>,
+    onLaunchApp: (View, Rect?) -> Unit,
+    onToggleHold: () -> Unit,
+    onClearHold: () -> Unit,
+    onMoveFavorite: (Int) -> Unit,
+    onLaunchShortcut: (AppShortcutItem) -> Unit,
+    onUnpin: () -> Unit,
+    onAppInfo: () -> Unit,
+    onUninstall: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    var bmp by remember(app.key.stableId) { mutableStateOf(getCachedIcon(app.key)) }
+    if (bmp == null) {
+        LaunchedEffect(app.key.stableId) { bmp = loadIcon(app.key) }
+    }
+
+    // Load shortcuts lazily off the Main Thread ONLY when the user holds this app!
+    var shortcuts by remember(app.key.stableId) { mutableStateOf<List<AppShortcutItem>>(emptyList()) }
+    LaunchedEffect(isHeld, app.key.stableId) {
+        if (isHeld) {
+            shortcuts = loadShortcuts(app.key)
+        }
+    }
+
+    // Exact screen Rect of the circular icon for Android 15 native icon-origin ClipReveal launch animation
+    var iconScreenBounds by remember(app.key.stableId) { mutableStateOf<Rect?>(null) }
+
+    // Tactile press-down squish + bright launch-pop highlight ring — 100% Draw/Layer phase (ZERO recompositions!)
+    val iconInteraction = remember { MutableInteractionSource() }
+    val isPressed by iconInteraction.collectIsPressedAsState()
+    val pressProgressState = animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 780f),
+        label = "favIconPressProg",
+    )
+    val pressScaleState = animateFloatAsState(
+        targetValue = if (isPressed) 0.85f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 780f),
+        label = "favIconPress",
+    )
+    val launchPop = remember { Animatable(1f) }
+    val highlightAlpha = remember { Animatable(0f) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = spring(dampingRatio = 0.88f, stiffness = 430f),
+            ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .drawBehind {
+                    val rowBgAlpha = when {
+                        isHeld -> 0.09f
+                        else -> (pressProgressState.value * 0.08f).coerceAtLeast(highlightAlpha.value * 0.14f)
+                    }
+                    if (rowBgAlpha > 0.002f) {
+                        drawRect(Color.White.copy(alpha = rowBgAlpha))
+                    }
+                }
+                .padding(
+                    horizontal = if (isHeld) 10.dp else 2.dp,
+                    vertical = if (isHeld) 8.dp else 2.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                // Strict Icon-Only Tap Hit Area with press squish, glow halo, and icon-origin app launch reveal!
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .onGloballyPositioned { coords ->
+                            val win = coords.boundsInWindow()
+                            val loc = IntArray(2)
+                            view.getLocationOnScreen(loc)
+                            iconScreenBounds = Rect(
+                                (win.left + loc[0]).roundToInt(),
+                                (win.top + loc[1]).roundToInt(),
+                                (win.right + loc[0]).roundToInt(),
+                                (win.bottom + loc[1]).roundToInt(),
+                            )
+                        }
+                        .graphicsLayer {
+                            val s = pressScaleState.value * launchPop.value
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .clip(CircleShape)
+                        .drawWithContent {
+                            val p = pressProgressState.value
+                            val h = highlightAlpha.value
+                            val fillAlpha = (p * 0.22f + h * 0.30f).coerceIn(0f, 0.45f)
+                            if (fillAlpha > 0.004f) {
+                                drawCircle(Color.White.copy(alpha = fillAlpha))
+                            }
+                            drawContent()
+                            val ringAlpha = (p * 0.78f).coerceAtLeast(h * 0.95f)
+                            if (ringAlpha > 0.01f) {
+                                val strokePx = 1.6.dp.toPx()
+                                drawCircle(
+                                    color = Color.White.copy(alpha = ringAlpha),
+                                    radius = (size.minDimension - strokePx) * 0.5f,
+                                    style = Stroke(width = strokePx),
+                                )
+                            }
+                        }
+                        .combinedClickable(
+                            interactionSource = iconInteraction,
+                            indication = null,
+                            onClick = {
+                                if (isHeld) {
+                                    onClearHold()
+                                } else {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    scope.launch {
+                                        launchPop.snapTo(1.16f)
+                                        launchPop.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 620f))
+                                    }
+                                    scope.launch {
+                                        highlightAlpha.snapTo(1f)
+                                        highlightAlpha.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+                                    }
+                                    scope.launch {
+                                        // 2 frames at 120Hz so the luminous pop + ring visibly lands before OS ClipReveal blooms
+                                        delay(28L)
+                                        onLaunchApp(view, iconScreenBounds)
+                                    }
+                                }
+                            },
+                            onLongClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                onToggleHold()
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MonochromeCircleAppIcon(
+                        bitmap = bmp,
+                        fallbackLetter = app.displayLabel,
+                        size = 30.dp,
+                    )
+                }
+
+                // Label does NOT launch the app on tap (long-press still toggles quick options)
+                Text(
+                    text = app.displayLabel,
+                    color = if (isPressed) NullColors.PureWhite else NullColors.InkPrimary,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 16.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.combinedClickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onClearHold,
+                        onLongClick = {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            onToggleHold()
+                        },
+                    ),
+                )
+            }
+
+            if (isHeld) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                        contentDescription = "Move up",
+                        tint = NullColors.InkSecondary,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .clickable { onMoveFavorite(-1) }
+                            .padding(2.dp),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        contentDescription = "Move down",
+                        tint = NullColors.InkSecondary,
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .clickable { onMoveFavorite(+1) }
+                            .padding(2.dp),
+                    )
+                }
+            } else if (badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .border(1.dp, NullColors.BorderGlass, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = badgeCount.toString(),
+                        color = NullColors.PureWhite,
+                        fontFamily = NullFonts.Mono,
+                        fontSize = 10.sp,
+                    )
+                }
+            }
+        }
+
+        if (isHeld) {
+            HoldAppDropdownPanel(
+                shortcuts = shortcuts,
+                onLaunchShortcut = onLaunchShortcut,
+                onUnpin = onUnpin,
+                onAppInfo = onAppInfo,
+                onUninstall = onUninstall,
             )
         }
     }

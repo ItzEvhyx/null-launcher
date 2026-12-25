@@ -17,6 +17,7 @@ import android.os.UserHandle
 import android.os.UserManager
 import android.provider.Settings
 import android.util.LruCache
+import android.view.View
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.nullos.launcher.core.domain.model.AppShortcutItem
@@ -96,12 +97,17 @@ class LauncherAppsBridge @Inject constructor(
             }
             _installedApps.value = sorted
 
-            // Pre-warm icon cache in background so All Apps, Wave Scrubber & Pick Favorites scroll at 120Hz with zero stutter
+            // Pre-warm both component & package icon caches in background for 120Hz zero-stutter scrolling
             for (item in sorted) {
                 if (iconCache.get(item.key.stableId) == null) {
                     runCatching {
                         val drawable = item.activityInfo.getBadgedIcon(0)
-                        iconCache.put(item.key.stableId, drawable.toSquareBitmap(96).asImageBitmap())
+                        val img = drawable.toSquareBitmap(96).asImageBitmap()
+                        iconCache.put(item.key.stableId, img)
+                        val pkgKey = "pkg:${item.key.packageName}"
+                        if (iconCache.get(pkgKey) == null) {
+                            iconCache.put(pkgKey, img)
+                        }
                     }
                 }
             }
@@ -138,17 +144,39 @@ class LauncherAppsBridge @Inject constructor(
         }
     }
 
-    fun launchApp(key: ComponentKey, sourceBounds: Rect? = null): Boolean {
+    /**
+     * Launches an app with Android's native icon-origin ClipReveal transition from the exact
+     * tapped icon bounds so apps smoothly expand out of their icon (zero abrupt pop-in!).
+     */
+    fun launchApp(
+        key: ComponentKey,
+        anchorView: View? = null,
+        sourceBounds: Rect? = null,
+    ): Boolean {
         val raw = synchronized(appLookup) { appLookup[key.stableId] } ?: return false
         return runCatching {
-            val opts = if (sourceBounds != null) {
-                ActivityOptions.makeClipRevealAnimation(
-                    null,
-                    sourceBounds.left,
-                    sourceBounds.top,
-                    sourceBounds.width().coerceAtLeast(1),
-                    sourceBounds.height().coerceAtLeast(1),
-                ).toBundle()
+            val opts = if (anchorView != null && sourceBounds != null && sourceBounds.width() > 0 && sourceBounds.height() > 0) {
+                val viewLoc = IntArray(2)
+                anchorView.getLocationOnScreen(viewLoc)
+                val localLeft = (sourceBounds.left - viewLoc[0]).coerceAtLeast(0)
+                val localTop = (sourceBounds.top - viewLoc[1]).coerceAtLeast(0)
+                runCatching {
+                    ActivityOptions.makeClipRevealAnimation(
+                        anchorView,
+                        localLeft,
+                        localTop,
+                        sourceBounds.width(),
+                        sourceBounds.height(),
+                    ).toBundle()
+                }.getOrElse {
+                    ActivityOptions.makeScaleUpAnimation(
+                        anchorView,
+                        localLeft,
+                        localTop,
+                        sourceBounds.width(),
+                        sourceBounds.height(),
+                    ).toBundle()
+                }
             } else null
             launcherApps.startMainActivity(raw.componentName, raw.userHandle, sourceBounds, opts)
             true
@@ -162,6 +190,10 @@ class LauncherAppsBridge @Inject constructor(
                 } else false
             }.getOrDefault(false)
         }
+    }
+
+    suspend fun loadAppShortcuts(key: ComponentKey): List<AppShortcutItem> = withContext(Dispatchers.IO) {
+        getAppShortcuts(key)
     }
 
     fun getAppShortcuts(key: ComponentKey): List<AppShortcutItem> {

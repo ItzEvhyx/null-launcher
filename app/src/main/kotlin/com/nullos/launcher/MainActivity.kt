@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -138,25 +139,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var currentWindowBlurApplied: Boolean = false
+
     /**
-     * Real Android 12+ SurfaceFlinger GPU blur behind the transparent launcher window.
-     * Blurs the live wallpaper directly behind Control Center, Notifications, Search, Wave Scrubber & Dropdowns!
+     * Single-pass Android 12+ SurfaceFlinger GPU blur behind the transparent launcher window.
+     * Batches FLAG_BLUR_BEHIND + blurBehindRadius into ONE atomic window.attributes update
+     * (avoiding 3 back-to-back synchronous WindowManager relayouts and double blur passes!).
      */
     private fun applyWallpaperBlur(blur: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                val radius = if (blur) 72 else 0
-                if (blur) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                }
-                val lp = window.attributes
-                if (lp.blurBehindRadius != radius) {
-                    lp.blurBehindRadius = radius
-                    window.attributes = lp
-                }
-                window.setBackgroundBlurRadius(radius)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        if (currentWindowBlurApplied == blur) return
+        currentWindowBlurApplied = blur
+        runCatching {
+            val radius = if (blur) 36 else 0
+            val lp = window.attributes
+            val nextFlags = if (blur) {
+                lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            } else {
+                lp.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+            }
+            if (lp.flags != nextFlags || lp.blurBehindRadius != radius) {
+                lp.flags = nextFlags
+                lp.blurBehindRadius = radius
+                window.attributes = lp
             }
         }
     }
@@ -350,8 +355,98 @@ private fun NullLauncherRoot(
     val routeOverride by viewModel.routeOverride.collectAsStateWithLifecycle()
     val skippedDefaultHome by viewModel.skippedDefaultHome.collectAsStateWithLifecycle()
     val unlockRippleNonce by viewModel.unlockRippleNonce.collectAsStateWithLifecycle()
-    val homeResetNonce by viewModel.homeResetNonce.collectAsStateWithLifecycle()
     val externalSheetRequest by viewModel.externalSheetRequest.collectAsStateWithLifecycle()
+
+    // Memoize all 45+ Home callbacks ONCE so recompositions NEVER invalidate Compose skipping!
+    val homeActions = remember(
+        viewModel,
+        onOverlayBlurChanged,
+        onToggleBluetooth,
+        onRequestPhoneStatePermission,
+        onToggleScreenRecorder,
+        onOpenQrScanner,
+        onRequestLocationPermission,
+    ) {
+        NullHomeActions(
+            onClearExternalSheetRequest = viewModel::clearExternalSheetRequest,
+            onOverlayBlurChanged = onOverlayBlurChanged,
+            getCachedIcon = viewModel::getCachedIcon,
+            loadIcon = viewModel::loadIcon,
+            getCachedPackageIcon = viewModel::getCachedPackageIcon,
+            loadPackageIcon = viewModel::loadPackageIcon,
+            fetchWebPreview = viewModel::fetchWebPreview,
+            loadShortcuts = viewModel::loadShortcuts,
+            onOpenClockApp = viewModel::openClockApp,
+            onOpenGitHubApp = viewModel::openGitHubApp,
+            onSaveGitHubUsername = viewModel::saveGitHubUsername,
+            onOpenWeLife = viewModel::openWeLifeApp,
+            onLaunchApp = viewModel::launchApp,
+            onLaunchShortcut = viewModel::launchShortcut,
+            onUnpinFavorite = viewModel::unpinFavorite,
+            onMoveFavorite = viewModel::moveFavorite,
+            onOpenAppInfo = viewModel::openAppInfo,
+            onUninstallApp = viewModel::uninstallApp,
+            onSaveQuote = viewModel::saveQuote,
+            onResetQuote = viewModel::resetQuote,
+            onSelectClockStyle = viewModel::selectClockStyle,
+            onWebSearch = viewModel::performWebSearch,
+            onOpenMusicApp = viewModel::openMusicApp,
+            onOpenActiveOrDefaultMusicApp = viewModel::openActiveOrDefaultMusicApp,
+            onDismissControlNotice = viewModel::clearControlNotice,
+            onOpenNullSettings = viewModel::openSettings,
+            onOpenNotification = viewModel::openNotification,
+            onTriggerNotificationAction = viewModel::triggerNotificationAction,
+            onDismissNotification = viewModel::dismissNotification,
+            onClearAllNotifications = viewModel::clearAllNotifications,
+            controlActions = ControlCenterActions(
+                onSetBrightness = viewModel::setBrightness,
+                onToggleAutoBrightness = viewModel::toggleAutoBrightness,
+                onSetVolume = viewModel::setVolume,
+                onToggleFlashlight = viewModel::toggleFlashlight,
+                onToggleDnd = viewModel::toggleDnd,
+                onToggleSound = viewModel::toggleSound,
+                onHoldSound = viewModel::openSoundSettings,
+                onToggleFocus = viewModel::toggleFocus,
+                onHoldFocus = viewModel::openFocusSettings,
+                onToggleAutoRotate = viewModel::toggleAutoRotate,
+                onHoldAutoRotate = viewModel::openDisplaySettings,
+                onToggleWifi = viewModel::toggleWifi,
+                onHoldWifi = viewModel::openWifiSettings,
+                onToggleBluetooth = onToggleBluetooth,
+                onHoldBluetooth = viewModel::openBluetoothSettings,
+                onToggleMobileData = viewModel::toggleMobileData,
+                onHoldMobileData = viewModel::openMobileDataMoreSettings,
+                onRequestPhoneStatePermission = onRequestPhoneStatePermission,
+                onToggleBatterySaver = viewModel::toggleBatterySaver,
+                onHoldBatterySaver = viewModel::openBatterySaverSettings,
+                onToggleAirplaneMode = viewModel::toggleAirplaneMode,
+                onHoldAirplaneMode = viewModel::openAirplaneModeSettings,
+                onToggleHotspot = viewModel::toggleHotspot,
+                onHoldHotspot = viewModel::openHotspotSettings,
+                onToggleScreenRecorder = onToggleScreenRecorder,
+                onHoldScreenRecorder = viewModel::openScreenRecorderSettings,
+                onOpenQrScanner = onOpenQrScanner,
+                onHoldQrScanner = viewModel::openCameraApp,
+                onOpenCast = viewModel::openCastSettings,
+                onToggleLocation = viewModel::toggleLocation,
+                onHoldLocation = viewModel::openLocationSettings,
+                onOpenNullSettings = viewModel::openSettings,
+                onOpenSystemSettings = viewModel::openSystemSettings,
+                onOpenWeLife = viewModel::openWeLifeApp,
+                onHoldWeLife = viewModel::openWeLifeAppInfo,
+                onTapMusicPlayer = { viewModel.openActiveOrDefaultMusicApp() },
+                onTogglePlayPause = viewModel::togglePlayPause,
+                onSkipPrev = viewModel::skipPrev,
+                onSkipNext = viewModel::skipNext,
+            ),
+            onGrantNotificationAccess = viewModel::openNotificationListenerSettings,
+            onGrantLocation = onRequestLocationPermission,
+            onGrantWriteSettings = viewModel::openWriteSettingsPermission,
+            onGrantWallpaperBlur = viewModel::openWallpaperBlurPermission,
+            onGrantDndAccess = viewModel::openDndSettings,
+            onGrantShizukuAccess = viewModel::requestOrOpenShizuku,
+        )
+    }
 
     val effectiveRoute = when {
         prefs == null -> LauncherRoute.LOADING
@@ -483,88 +578,10 @@ private fun NullLauncherRoot(
                         musicApps = musicApps,
                         weLifePackage = viewModel.weLifePackage,
                         unlockRippleNonce = unlockRippleNonce,
-                        homeResetNonce = homeResetNonce,
                         externalSheetRequest = externalSheetRequest,
                     ),
-                    actions = NullHomeActions(
-                        onClearExternalSheetRequest = viewModel::clearExternalSheetRequest,
-                        onOverlayBlurChanged = onOverlayBlurChanged,
-                        getCachedIcon = viewModel::getCachedIcon,
-                        loadIcon = viewModel::loadIcon,
-                        getCachedPackageIcon = viewModel::getCachedPackageIcon,
-                        loadPackageIcon = viewModel::loadPackageIcon,
-                        fetchWebPreview = viewModel::fetchWebPreview,
-                        getShortcuts = viewModel::getShortcuts,
-                        onOpenClockApp = viewModel::openClockApp,
-                        onOpenGitHubApp = viewModel::openGitHubApp,
-                        onSaveGitHubUsername = viewModel::saveGitHubUsername,
-                        onOpenWeLife = viewModel::openWeLifeApp,
-                        onLaunchApp = viewModel::launchApp,
-                        onLaunchShortcut = viewModel::launchShortcut,
-                        onUnpinFavorite = viewModel::unpinFavorite,
-                        onMoveFavorite = viewModel::moveFavorite,
-                        onOpenAppInfo = viewModel::openAppInfo,
-                        onUninstallApp = viewModel::uninstallApp,
-                        onSaveQuote = viewModel::saveQuote,
-                        onResetQuote = viewModel::resetQuote,
-                        onSelectClockStyle = viewModel::selectClockStyle,
-                        onWebSearch = viewModel::performWebSearch,
-                        onOpenMusicApp = viewModel::openMusicApp,
-                        onOpenActiveOrDefaultMusicApp = viewModel::openActiveOrDefaultMusicApp,
-                        onDismissControlNotice = viewModel::clearControlNotice,
-                        onOpenNullSettings = viewModel::openSettings,
-                        onOpenNotification = viewModel::openNotification,
-                        onTriggerNotificationAction = viewModel::triggerNotificationAction,
-                        onDismissNotification = viewModel::dismissNotification,
-                        onClearAllNotifications = viewModel::clearAllNotifications,
-                        controlActions = ControlCenterActions(
-                            onSetBrightness = viewModel::setBrightness,
-                            onToggleAutoBrightness = viewModel::toggleAutoBrightness,
-                            onSetVolume = viewModel::setVolume,
-                            onToggleFlashlight = viewModel::toggleFlashlight,
-                            onToggleDnd = viewModel::toggleDnd,
-                            onToggleSound = viewModel::toggleSound,
-                            onHoldSound = viewModel::openSoundSettings,
-                            onToggleFocus = viewModel::toggleFocus,
-                            onHoldFocus = viewModel::openFocusSettings,
-                            onToggleAutoRotate = viewModel::toggleAutoRotate,
-                            onHoldAutoRotate = viewModel::openDisplaySettings,
-                            onToggleWifi = viewModel::toggleWifi,
-                            onHoldWifi = viewModel::openWifiSettings,
-                            onToggleBluetooth = onToggleBluetooth,
-                            onHoldBluetooth = viewModel::openBluetoothSettings,
-                            onToggleMobileData = viewModel::toggleMobileData,
-                            onHoldMobileData = viewModel::openMobileDataMoreSettings,
-                            onRequestPhoneStatePermission = onRequestPhoneStatePermission,
-                            onToggleBatterySaver = viewModel::toggleBatterySaver,
-                            onHoldBatterySaver = viewModel::openBatterySaverSettings,
-                            onToggleAirplaneMode = viewModel::toggleAirplaneMode,
-                            onHoldAirplaneMode = viewModel::openAirplaneModeSettings,
-                            onToggleHotspot = viewModel::toggleHotspot,
-                            onHoldHotspot = viewModel::openHotspotSettings,
-                            onToggleScreenRecorder = onToggleScreenRecorder,
-                            onHoldScreenRecorder = viewModel::openScreenRecorderSettings,
-                            onOpenQrScanner = onOpenQrScanner,
-                            onHoldQrScanner = viewModel::openCameraApp,
-                            onOpenCast = viewModel::openCastSettings,
-                            onToggleLocation = viewModel::toggleLocation,
-                            onHoldLocation = viewModel::openLocationSettings,
-                            onOpenNullSettings = viewModel::openSettings,
-                            onOpenSystemSettings = viewModel::openSystemSettings,
-                            onOpenWeLife = viewModel::openWeLifeApp,
-                            onHoldWeLife = viewModel::openWeLifeAppInfo,
-                            onTapMusicPlayer = { viewModel.openActiveOrDefaultMusicApp() },
-                            onTogglePlayPause = viewModel::togglePlayPause,
-                            onSkipPrev = viewModel::skipPrev,
-                            onSkipNext = viewModel::skipNext,
-                        ),
-                        onGrantNotificationAccess = viewModel::openNotificationListenerSettings,
-                        onGrantLocation = onRequestLocationPermission,
-                        onGrantWriteSettings = viewModel::openWriteSettingsPermission,
-                        onGrantWallpaperBlur = viewModel::openWallpaperBlurPermission,
-                        onGrantDndAccess = viewModel::openDndSettings,
-                        onGrantShizukuAccess = viewModel::requestOrOpenShizuku,
-                    ),
+                    homeResetEvents = viewModel.homeResetEvents,
+                    actions = homeActions,
                 )
             }
         }

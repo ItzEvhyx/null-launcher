@@ -1,10 +1,15 @@
 package com.nullos.launcher.feature.home
 
+import android.graphics.Rect
 import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -15,6 +20,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,10 +66,13 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -70,12 +80,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -99,6 +111,7 @@ import com.nullos.launcher.core.domain.model.WebSearchPreview
 import com.nullos.launcher.core.domain.physics.WaveMath
 import com.nullos.launcher.core.domain.usecase.SearchAppsUseCase
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -112,7 +125,7 @@ fun WaveAlphabetScrubberOverlay(
     externalRootTouchY: Float?,
     getCachedIcon: (ComponentKey) -> ImageBitmap?,
     loadIcon: suspend (ComponentKey) -> ImageBitmap?,
-    onLaunchApp: (ComponentKey) -> Unit,
+    onLaunchApp: (ComponentKey, View?, Rect?) -> Unit,
     onOpenSearch: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -124,19 +137,20 @@ fun WaveAlphabetScrubberOverlay(
 
     val view = LocalView.current
     val density = LocalDensity.current
-    var railTopInRoot by remember { mutableFloatStateOf(0f) }
-    var railHeightPx by remember { mutableFloatStateOf(1f) }
-    var localTouchY by remember { mutableStateOf<Float?>(null) }
+    val railTopInRootState = remember { mutableFloatStateOf(0f) }
+    val railHeightPxState = remember { mutableFloatStateOf(1f) }
+    val localTouchYState = remember { mutableStateOf<Float?>(null) }
     var internalScrubbing by remember { mutableStateOf(false) }
     var activeIndex by remember(letters, initialActiveIndex) {
         mutableIntStateOf(initialActiveIndex.coerceIn(0, letters.lastIndex))
     }
 
-    LaunchedEffect(externalRootTouchY, railTopInRoot, railHeightPx, letters) {
-        if (externalRootTouchY != null && railHeightPx > 1f) {
-            val localY = (externalRootTouchY - railTopInRoot).coerceIn(0f, railHeightPx)
-            localTouchY = localY
-            val step = (railHeightPx / letters.size.coerceAtLeast(1)).coerceAtLeast(1f)
+    LaunchedEffect(externalRootTouchY, letters) {
+        val h = railHeightPxState.floatValue
+        if (externalRootTouchY != null && h > 1f) {
+            val localY = (externalRootTouchY - railTopInRootState.floatValue).coerceIn(0f, h)
+            localTouchYState.value = localY
+            val step = (h / letters.size.coerceAtLeast(1)).coerceAtLeast(1f)
             val idx = (localY / step).toInt().coerceIn(0, letters.lastIndex)
             if (idx != activeIndex) {
                 activeIndex = idx
@@ -146,7 +160,8 @@ fun WaveAlphabetScrubberOverlay(
     }
 
     val isActivelyScrubbing = externalRootTouchY != null || internalScrubbing
-    val engagement by animateFloatAsState(
+    // Deferred State<Float> read ONLY inside graphicsLayer{} -> ZERO recompositions across all 26 letters at 120Hz!
+    val engagementState = animateFloatAsState(
         targetValue = if (isActivelyScrubbing) 1f else 0.45f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 620f),
         label = "waveEngagement",
@@ -161,9 +176,10 @@ fun WaveAlphabetScrubberOverlay(
     }
 
     fun updateFromLocalY(y: Float) {
-        val clamped = y.coerceIn(0f, railHeightPx)
-        localTouchY = clamped
-        val step = (railHeightPx / letters.size.coerceAtLeast(1)).coerceAtLeast(1f)
+        val h = railHeightPxState.floatValue
+        val clamped = y.coerceIn(0f, h)
+        localTouchYState.value = clamped
+        val step = (h / letters.size.coerceAtLeast(1)).coerceAtLeast(1f)
         val idx = (clamped / step).toInt().coerceIn(0, letters.lastIndex)
         if (idx != activeIndex) {
             activeIndex = idx
@@ -212,35 +228,16 @@ fun WaveAlphabetScrubberOverlay(
                 modifier = Modifier.weight(1f),
             ) {
                 items(bucketApps, key = { it.key.stableId }) { app ->
-                    var bmp by remember(app.key.stableId) { mutableStateOf(getCachedIcon(app.key)) }
-                    if (bmp == null) {
-                        LaunchedEffect(app.key.stableId) { bmp = loadIcon(app.key) }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onLaunchApp(app.key) }
-                            .padding(vertical = 4.dp, horizontal = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        MonochromeCircleAppIcon(bitmap = bmp, fallbackLetter = app.displayLabel, size = 30.dp)
-                        Text(
-                            text = app.displayLabel,
-                            color = NullColors.InkPrimary,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 16.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    TactileLaunchAppRow(
+                        app = app,
+                        getCachedIcon = getCachedIcon,
+                        loadIcon = loadIcon,
+                        onLaunch = { anchorView, bounds -> onLaunchApp(app.key, anchorView, bounds) },
+                    )
                 }
             }
         }
 
-        val step = railHeightPx / letters.size.coerceAtLeast(1)
-        val effectiveTouchY = localTouchY ?: ((activeIndex + 0.5f) * step)
         AnimatedVisibility(
             visible = isActivelyScrubbing,
             enter = fadeIn(spring(stiffness = 700f)),
@@ -251,11 +248,10 @@ fun WaveAlphabetScrubberOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            x = 0,
-                            y = (railTopInRoot + effectiveTouchY - 120f).roundToInt().coerceAtLeast(24),
-                        )
+                    .graphicsLayer {
+                        val step = railHeightPxState.floatValue / letters.size.coerceAtLeast(1)
+                        val touchY = localTouchYState.value ?: ((activeIndex + 0.5f) * step)
+                        translationY = (railTopInRootState.floatValue + touchY - 120f).coerceAtLeast(24f)
                     }
                     .size(44.dp)
                     .clip(CircleShape)
@@ -279,8 +275,8 @@ fun WaveAlphabetScrubberOverlay(
                 .width(72.dp)
                 .padding(end = 10.dp)
                 .onGloballyPositioned { coords ->
-                    railTopInRoot = coords.positionInRoot().y
-                    railHeightPx = coords.size.height.toFloat().coerceAtLeast(1f)
+                    railTopInRootState.floatValue = coords.positionInRoot().y
+                    railHeightPxState.floatValue = coords.size.height.toFloat().coerceAtLeast(1f)
                 }
                 .pointerInput(letters) {
                     detectTapGestures { offset ->
@@ -307,18 +303,20 @@ fun WaveAlphabetScrubberOverlay(
             verticalArrangement = Arrangement.SpaceEvenly,
         ) {
             letters.forEachIndexed { idx, ch ->
-                val centerY = (idx + 0.5f) * step
-                val wave = WaveMath.compute(
-                    touchY = effectiveTouchY,
-                    itemCenterY = centerY,
-                    engagement = engagement,
-                    sigmaPx = sigmaPx,
-                    maxShiftPx = maxShiftPx,
-                )
                 val isActive = idx == activeIndex
                 Box(
                     modifier = Modifier
                         .graphicsLayer {
+                            val step = railHeightPxState.floatValue / letters.size.coerceAtLeast(1)
+                            val touchY = localTouchYState.value ?: ((activeIndex + 0.5f) * step)
+                            val centerY = (idx + 0.5f) * step
+                            val wave = WaveMath.compute(
+                                touchY = touchY,
+                                itemCenterY = centerY,
+                                engagement = engagementState.value,
+                                sigmaPx = sigmaPx,
+                                maxShiftPx = maxShiftPx,
+                            )
                             translationX = wave.translationX
                             scaleX = wave.scale
                             scaleY = wave.scale
@@ -390,7 +388,7 @@ fun HybridSearchOverlay(
     getCachedPackageIcon: (String) -> ImageBitmap?,
     loadPackageIcon: suspend (String) -> ImageBitmap?,
     fetchWebPreview: suspend (String) -> WebSearchPreview,
-    onLaunchApp: (ComponentKey) -> Unit,
+    onLaunchApp: (ComponentKey, View?, Rect?) -> Unit,
     onWebSearch: (String) -> Unit,
     onOpenNullSettings: () -> Unit,
     onDismiss: () -> Unit,
@@ -398,7 +396,7 @@ fun HybridSearchOverlay(
     var query by remember { mutableStateOf("") }
     var webPreview by remember { mutableStateOf<WebSearchPreview?>(null) }
     var pullDownOffset by remember { mutableFloatStateOf(0f) }
-    val animatedPullY by animateFloatAsState(
+    val animatedPullYState = animateFloatAsState(
         targetValue = pullDownOffset,
         animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 700f),
         label = "searchPullY",
@@ -421,6 +419,8 @@ fun HybridSearchOverlay(
     }
 
     LaunchedEffect(Unit) {
+        // Let the search slide-in transition glide cleanly before requesting IME focus
+        delay(85L)
         runCatching { focusRequester.requestFocus() }
     }
 
@@ -470,8 +470,9 @@ fun HybridSearchOverlay(
                 )
             )
             .graphicsLayer {
-                translationY = animatedPullY * 0.55f
-                alpha = (1f - (animatedPullY / 420f)).coerceIn(0.45f, 1f)
+                val pullY = animatedPullYState.value
+                translationY = pullY * 0.55f
+                alpha = (1f - (pullY / 420f)).coerceIn(0.45f, 1f)
             }
             .nestedScroll(pullDownNestedScroll)
             // Also catch direct top-to-down swipe anywhere outside scrolled list
@@ -554,32 +555,12 @@ fun HybridSearchOverlay(
                 contentPadding = PaddingValues(vertical = 4.dp),
             ) {
                 items(result.matchedApps.take(40), key = { it.key.stableId }) { app ->
-                    var bmp by remember(app.key.stableId) { mutableStateOf(getCachedIcon(app.key)) }
-                    if (bmp == null) {
-                        LaunchedEffect(app.key.stableId) { bmp = loadIcon(app.key) }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                onLaunchApp(app.key)
-                                onDismiss()
-                            }
-                            .padding(vertical = 3.dp, horizontal = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(13.dp),
-                    ) {
-                        MonochromeCircleAppIcon(bitmap = bmp, fallbackLetter = app.displayLabel, size = 30.dp)
-                        Text(
-                            text = app.displayLabel,
-                            color = NullColors.InkPrimary,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 16.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    TactileLaunchAppRow(
+                        app = app,
+                        getCachedIcon = getCachedIcon,
+                        loadIcon = loadIcon,
+                        onLaunch = { anchorView, bounds -> onLaunchApp(app.key, anchorView, bounds) },
+                    )
                 }
 
                 result.webSearchQuery?.let { webQ ->
@@ -732,8 +713,7 @@ fun HybridSearchOverlay(
                     onSearch = {
                         val topApp = result.matchedApps.firstOrNull()
                         if (topApp != null && query.trim().length <= 14 && topApp.displayLabel.lowercase().startsWith(query.trim().lowercase())) {
-                            onLaunchApp(topApp.key)
-                            onDismiss()
+                            onLaunchApp(topApp.key, null, null)
                         } else if (query.isNotBlank()) {
                             onWebSearch(query.trim())
                         }
@@ -764,5 +744,134 @@ fun HybridSearchOverlay(
                     },
             )
         }
+    }
+}
+
+/**
+ * Tactile app launch row shared across Wave Scrubber and Hybrid Search:
+ * press-down squish + soft highlight + launch pop + exact screen-rect capture for smooth OS ClipReveal!
+ */
+@Composable
+private fun TactileLaunchAppRow(
+    app: AppEntry,
+    getCachedIcon: (ComponentKey) -> ImageBitmap?,
+    loadIcon: suspend (ComponentKey) -> ImageBitmap?,
+    onLaunch: (View, Rect?) -> Unit,
+) {
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    var bmp by remember(app.key.stableId) { mutableStateOf(getCachedIcon(app.key)) }
+    if (bmp == null) {
+        LaunchedEffect(app.key.stableId) { bmp = loadIcon(app.key) }
+    }
+    var iconBounds by remember(app.key.stableId) { mutableStateOf<Rect?>(null) }
+
+    val interaction = remember { MutableInteractionSource() }
+    val isPressed by interaction.collectIsPressedAsState()
+    val pressProgressState = animateFloatAsState(
+        targetValue = if (isPressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 780f),
+        label = "launchPressProg",
+    )
+    val rowScaleState = animateFloatAsState(
+        targetValue = if (isPressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 720f),
+        label = "launchRowPress",
+    )
+    val iconScaleState = animateFloatAsState(
+        targetValue = if (isPressed) 0.86f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 780f),
+        label = "launchIconPress",
+    )
+    val launchPop = remember { Animatable(1f) }
+    val highlightAlpha = remember { Animatable(0f) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val rs = rowScaleState.value
+                scaleX = rs
+                scaleY = rs
+            }
+            .clip(RoundedCornerShape(14.dp))
+            .drawBehind {
+                val alpha = (pressProgressState.value * 0.11f).coerceAtLeast(highlightAlpha.value * 0.16f)
+                if (alpha > 0.002f) {
+                    drawRect(Color.White.copy(alpha = alpha))
+                }
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+            ) {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                scope.launch {
+                    launchPop.snapTo(1.15f)
+                    launchPop.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 620f))
+                }
+                scope.launch {
+                    highlightAlpha.snapTo(1f)
+                    highlightAlpha.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+                }
+                scope.launch {
+                    delay(28L)
+                    onLaunch(view, iconBounds)
+                }
+            }
+            .padding(vertical = 5.dp, horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .onGloballyPositioned { coords ->
+                    val win = coords.boundsInWindow()
+                    val loc = IntArray(2)
+                    view.getLocationOnScreen(loc)
+                    iconBounds = Rect(
+                        (win.left + loc[0]).roundToInt(),
+                        (win.top + loc[1]).roundToInt(),
+                        (win.right + loc[0]).roundToInt(),
+                        (win.bottom + loc[1]).roundToInt(),
+                    )
+                }
+                .graphicsLayer {
+                    val s = iconScaleState.value * launchPop.value
+                    scaleX = s
+                    scaleY = s
+                }
+                .clip(CircleShape)
+                .drawWithContent {
+                    val p = pressProgressState.value
+                    val h = highlightAlpha.value
+                    val fillAlpha = (p * 0.22f + h * 0.28f).coerceIn(0f, 0.42f)
+                    if (fillAlpha > 0.004f) {
+                        drawCircle(Color.White.copy(alpha = fillAlpha))
+                    }
+                    drawContent()
+                    val ringAlpha = (p * 0.78f).coerceAtLeast(h * 0.92f)
+                    if (ringAlpha > 0.01f) {
+                        val strokePx = 1.5.dp.toPx()
+                        drawCircle(
+                            color = Color.White.copy(alpha = ringAlpha),
+                            radius = (size.minDimension - strokePx) * 0.5f,
+                            style = Stroke(width = strokePx),
+                        )
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            MonochromeCircleAppIcon(bitmap = bmp, fallbackLetter = app.displayLabel, size = 30.dp)
+        }
+        Text(
+            text = app.displayLabel,
+            color = if (isPressed) NullColors.PureWhite else NullColors.InkPrimary,
+            fontWeight = FontWeight.Medium,
+            fontSize = 16.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

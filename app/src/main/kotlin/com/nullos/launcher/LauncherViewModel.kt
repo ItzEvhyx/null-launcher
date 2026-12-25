@@ -2,10 +2,14 @@ package com.nullos.launcher
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.View
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import com.nullos.launcher.core.data.prefs.NullPreferencesRepository
 import com.nullos.launcher.core.domain.model.AlphabetIndex
 import com.nullos.launcher.core.domain.model.AppEntry
@@ -37,9 +41,13 @@ import com.nullos.launcher.core.system.wallpaper.WallpaperBlurBridge
 import com.nullos.launcher.core.system.weather.WeatherRepository
 import com.nullos.launcher.feature.home.ActiveSheet
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -130,40 +138,64 @@ class LauncherViewModel @Inject constructor(
     private val _unlockRippleNonce = MutableStateFlow(0)
     val unlockRippleNonce: StateFlow<Int> = _unlockRippleNonce.asStateFlow()
 
-    private val _homeResetNonce = MutableStateFlow(0)
-    val homeResetNonce: StateFlow<Int> = _homeResetNonce.asStateFlow()
+    private val _homeResetEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val homeResetEvents: SharedFlow<Unit> = _homeResetEvents.asSharedFlow()
 
     private val _externalSheetRequest = MutableStateFlow(ActiveSheet.NONE)
     val externalSheetRequest: StateFlow<ActiveSheet> = _externalSheetRequest.asStateFlow()
 
+    @Volatile
+    private var lastNetworkRefreshMs: Long = 0L
+
+    @Volatile
+    private var lastCatalogHash: Int = 0
+
     init {
-        refreshSystemState()
+        refreshSystemState(fullReload = true)
     }
 
     fun onHostResumed() {
-        refreshSystemState()
+        // Defer background status sync until Android's 120Hz Home-return transition completes!
+        refreshSystemState(fullReload = false, resumeDeferMs = 200L)
     }
 
     fun onHomeIntentReceived() {
         val prefs = preferences.value
         if (prefs?.onboardingCompleted == true) {
-            _routeOverride.value = null
-            _homeResetNonce.update { it + 1 }
+            if (_routeOverride.value != null) {
+                _routeOverride.value = null
+            }
+            _homeResetEvents.tryEmit(Unit)
         }
     }
 
-    fun refreshSystemState() {
-        _permissionState.value = systemControlBridge.getPermissionState()
-        _browsers.value = browserResolver.getInstalledBrowsers()
-        _musicApps.value = browserResolver.getInstalledMusicApps()
-        systemControlBridge.refreshState()
-        mediaSessionBridge.refreshActiveSession()
-        wallpaperBlurBridge.refreshWallpaper()
-        NotificationStore.requestRefresh()
-        viewModelScope.launch {
-            weatherRepository.refreshIfPermitted()
-            val user = preferences.value?.githubUsername ?: NullPreferences.DEFAULT_GITHUB_USER
-            githubRepository.refresh(user)
+    fun refreshSystemState(fullReload: Boolean = false, resumeDeferMs: Long = 0L) {
+        systemControlBridge.refreshState(delayMs = resumeDeferMs)
+        viewModelScope.launch(Dispatchers.IO) {
+            if (resumeDeferMs > 0L) delay(resumeDeferMs)
+            _permissionState.value = systemControlBridge.getPermissionState()
+
+            val catalogHash = allApps.value.size
+            if (fullReload || _browsers.value.isEmpty() || catalogHash != lastCatalogHash) {
+                lastCatalogHash = catalogHash
+                _browsers.value = browserResolver.getInstalledBrowsers()
+                _musicApps.value = browserResolver.getInstalledMusicApps()
+            }
+
+            mediaSessionBridge.refreshActiveSession()
+            wallpaperBlurBridge.refreshWallpaper(force = false)
+
+            if (fullReload) {
+                NotificationStore.requestRefresh()
+            }
+
+            val now = SystemClock.uptimeMillis()
+            if (fullReload || now - lastNetworkRefreshMs > 10 * 60_000L) {
+                lastNetworkRefreshMs = now
+                weatherRepository.refreshIfPermitted()
+                val user = preferences.value?.githubUsername ?: NullPreferences.DEFAULT_GITHUB_USER
+                githubRepository.refresh(user)
+            }
         }
     }
 
@@ -235,7 +267,7 @@ class LauncherViewModel @Inject constructor(
     fun getCachedPackageIcon(packageName: String): ImageBitmap? = launcherAppsBridge.getCachedPackageIcon(packageName)
     suspend fun loadPackageIcon(packageName: String): ImageBitmap? = launcherAppsBridge.loadPackageIcon(packageName)
     suspend fun fetchWebPreview(query: String): WebSearchPreview = webPreviewRepository.fetchPreview(query)
-    fun getShortcuts(key: ComponentKey): List<AppShortcutItem> = launcherAppsBridge.getAppShortcuts(key)
+    suspend fun loadShortcuts(key: ComponentKey): List<AppShortcutItem> = launcherAppsBridge.loadAppShortcuts(key)
 
     fun openClockApp() = systemControlBridge.openClockApp()
     fun openWeLifeApp() = systemControlBridge.openWeLifeApp()
@@ -252,9 +284,9 @@ class LauncherViewModel @Inject constructor(
         }
     }
 
-    fun launchApp(key: ComponentKey) {
-        if (launcherAppsBridge.launchApp(key)) {
-            viewModelScope.launch { appCatalogRepository.recordLaunch(key) }
+    fun launchApp(key: ComponentKey, anchorView: View? = null, sourceBounds: Rect? = null) {
+        if (launcherAppsBridge.launchApp(key, anchorView, sourceBounds)) {
+            viewModelScope.launch(Dispatchers.IO) { appCatalogRepository.recordLaunch(key) }
         }
     }
 

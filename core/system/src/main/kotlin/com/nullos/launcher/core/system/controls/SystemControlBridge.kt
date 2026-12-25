@@ -174,9 +174,29 @@ class SystemControlBridge @Inject constructor(
         }
     }
 
+    private val hasWeLifeInstalled: Boolean by lazy {
+        runCatching {
+            context.packageManager.getLaunchIntentForPackage(WELIFE_PACKAGE) != null
+        }.getOrDefault(false)
+    }
+
     private val systemStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             when (intent?.action) {
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                    val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                    val pct = if (level >= 0) ((level * 100) / scale).coerceIn(0, 100) else _controlState.value.batteryPercent
+                    val charging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                        status == BatteryManager.BATTERY_STATUS_FULL
+                    val cur = _controlState.value
+                    if (cur.batteryPercent != pct || cur.isCharging != charging) {
+                        _controlState.update { it.copy(batteryPercent = pct, isCharging = charging) }
+                    }
+                    return
+                }
+
                 ACTION_VOLUME_CHANGED -> {
                     if (SystemClock.uptimeMillis() < suppressVolumeBroadcastUntilMs) return
                     // Fast lightweight volume read only (never triggers full snapshot mid-drag!)
@@ -195,7 +215,7 @@ class SystemControlBridge @Inject constructor(
                     }
                 }
             }
-            scheduleRefresh(60L)
+            scheduleRefresh(80L)
         }
     }
 
@@ -276,8 +296,8 @@ class SystemControlBridge @Inject constructor(
         )
     }
 
-    fun refreshState() {
-        scheduleRefresh(0L)
+    fun refreshState(delayMs: Long = 0L) {
+        scheduleRefresh(delayMs)
     }
 
     private fun scheduleRefresh(delayMs: Long = 350L) {
@@ -373,9 +393,7 @@ class SystemControlBridge @Inject constructor(
         val simCards = readSimCards(hasPhoneState)
         val dailyDataLabel = readDailyMobileDataUsage()
 
-        val hasWeLife = runCatching {
-            context.packageManager.getLaunchIntentForPackage(WELIFE_PACKAGE) != null
-        }.getOrDefault(false)
+        val hasWeLife = hasWeLifeInstalled
 
         // Preserve user's in-flight slider positions if they were just dragging
         val now = SystemClock.uptimeMillis()

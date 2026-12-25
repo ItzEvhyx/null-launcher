@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -97,6 +98,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -108,7 +110,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -202,6 +206,7 @@ fun UnlockRippleOverlay(
 
 enum class ShadeMode { NOTIFICATIONS, CONTROL_CENTER }
 
+@Immutable
 data class ControlCenterActions(
     val onSetBrightness: (Float) -> Unit,
     val onToggleAutoBrightness: () -> Unit,
@@ -337,79 +342,29 @@ fun SystemShadeOverlay(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Smooth Left <-> Right Sliding Segmented Pill driven continuously by pager offset!
-            val slideFraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
-            var trackWidthPx by remember { mutableFloatStateOf(0f) }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xA6101010))
-                    .border(1.dp, GlassBorderBrush, CircleShape)
-                    .padding(3.dp)
-                    .onSizeChanged { trackWidthPx = it.width.toFloat() },
-            ) {
-                // Continuously gliding white pill indicator
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.5f)
-                        .fillMaxHeight()
-                        .graphicsLayer {
-                            translationX = slideFraction * (trackWidthPx * 0.5f)
-                        }
-                        .clip(CircleShape)
-                        .background(NullColors.PureWhite)
-                )
-
-                Row(modifier = Modifier.fillMaxSize()) {
-                    listOf(0 to "Notifications", 1 to "Controls").forEach { (idx, label) ->
-                        val activeAmount = (1f - abs(slideFraction - idx)).coerceIn(0f, 1f)
-                        val textColor = Color(
-                            red = 0.66f * (1f - activeAmount),
-                            green = 0.66f * (1f - activeAmount),
-                            blue = 0.66f * (1f - activeAmount),
-                            alpha = 1f,
+            // Isolated segmented header: reads pagerState.currentPageOffsetFraction ONLY here so swiping NEVER recomposes pages!
+            ShadeSegmentedHeader(
+                pagerState = pagerState,
+                onSelectPage = { idx ->
+                    coroutineScope.launch {
+                        pagerState.animateScrollToPage(
+                            page = idx,
+                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
                         )
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                ) {
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(
-                                            page = idx,
-                                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
-                                        )
-                                    }
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                color = textColor,
-                                fontWeight = if (activeAmount > 0.5f) FontWeight.SemiBold else FontWeight.Medium,
-                                fontSize = 12.5.sp,
-                            )
-                        }
                     }
-                }
-            }
+                },
+            )
 
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.weight(1f),
                 pageSpacing = 22.dp,
             ) { page ->
-                val pageOffset = abs(pagerState.currentPage - page + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
+                            val pageOffset = abs(pagerState.currentPage - page + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
                             alpha = 1f - (pageOffset * 0.45f)
                             scaleX = 1f - (pageOffset * 0.03f)
                             scaleY = 1f - (pageOffset * 0.03f)
@@ -547,6 +502,66 @@ fun SystemShadeOverlay(
                 },
                 onDismiss = { showMobileDataPopup = false },
             )
+        }
+    }
+}
+
+@Composable
+private fun ShadeSegmentedHeader(
+    pagerState: PagerState,
+    onSelectPage: (Int) -> Unit,
+) {
+    val slideFraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+    var trackWidthPx by remember { mutableFloatStateOf(0f) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(CircleShape)
+            .background(Color(0xA6101010))
+            .border(1.dp, GlassBorderBrush, CircleShape)
+            .padding(3.dp)
+            .onSizeChanged { trackWidthPx = it.width.toFloat() },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.5f)
+                .fillMaxHeight()
+                .graphicsLayer {
+                    translationX = slideFraction * (trackWidthPx * 0.5f)
+                }
+                .clip(CircleShape)
+                .background(NullColors.PureWhite)
+        )
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            listOf(0 to "Notifications", 1 to "Controls").forEach { (idx, label) ->
+                val activeAmount = (1f - abs(slideFraction - idx)).coerceIn(0f, 1f)
+                val textColor = Color(
+                    red = 0.66f * (1f - activeAmount),
+                    green = 0.66f * (1f - activeAmount),
+                    blue = 0.66f * (1f - activeAmount),
+                    alpha = 1f,
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onSelectPage(idx) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        color = textColor,
+                        fontWeight = if (activeAmount > 0.5f) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 12.5.sp,
+                    )
+                }
+            }
         }
     }
 }
@@ -1200,15 +1215,15 @@ private fun UpgradedControlCenterContent(
     onDismissShade: () -> Unit,
 ) {
     val view = LocalView.current
-    val vinylRotation = if (mediaState.isPlaying) {
+    val vinylRotationState = if (mediaState.isPlaying) {
         val infinite = rememberInfiniteTransition(label = "ccVinylSpin")
         infinite.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(tween(8_500, easing = LinearEasing), RepeatMode.Restart),
             label = "ccVinylDeg",
-        ).value
-    } else 0f
+        )
+    } else null
 
     Column(
         modifier = Modifier
@@ -1704,7 +1719,7 @@ private fun UpgradedControlCenterContent(
             Box(
                 modifier = Modifier
                     .size(88.dp)
-                    .graphicsLayer { rotationZ = vinylRotation },
+                    .graphicsLayer { rotationZ = vinylRotationState?.value ?: 0f },
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
@@ -2036,19 +2051,29 @@ private fun StandaloneVerticalLiquidSlider(
         }
     }
 
-    val animatedIdleFraction by animateFloatAsState(
+    val animatedIdleFractionState = animateFloatAsState(
         targetValue = dragFraction,
         animationSpec = spring(dampingRatio = 0.88f, stiffness = 900f),
         label = "sliderTapSpring",
     )
-    // Pure 120fps direct local tracking while finger is down; silky spring on tap/external jumps
-    val clamped = (if (isDragging) dragFraction else animatedIdleFraction).coerceIn(0.04f, 1f)
+    // Pure 120fps direct local tracking while finger is down; silky spring on tap/external jumps (ZERO layout passes!)
+    val currentFillFraction = {
+        (if (isDragging) dragFraction else animatedIdleFractionState.value).coerceIn(0.04f, 1f)
+    }
 
     Box(
         modifier = modifier
             .height(height)
             .clip(RoundedCornerShape(NullRadii.controlSlider))
             .background(Color(0xA6101010))
+            .drawBehind {
+                val fillH = size.height * currentFillFraction()
+                drawRect(
+                    color = NullColors.PureWhite,
+                    topLeft = Offset(0f, size.height - fillH),
+                    size = Size(size.width, fillH),
+                )
+            }
             .border(1.dp, GlassBorderBrush, RoundedCornerShape(NullRadii.controlSlider))
             .onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }
             .pointerInput(Unit) {
@@ -2106,16 +2131,10 @@ private fun StandaloneVerticalLiquidSlider(
             },
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(clamped)
-                .background(NullColors.PureWhite)
-        )
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (clamped >= 0.24f) NullColors.PureBlack else NullColors.PureWhite,
+            tint = if (dragFraction >= 0.24f) NullColors.PureBlack else NullColors.PureWhite,
             modifier = Modifier
                 .padding(bottom = 14.dp)
                 .size(21.dp),
@@ -2206,7 +2225,7 @@ private fun TactileCircleContainer(
     val scope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val tileScale by animateFloatAsState(
+    val tileScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.91f else 1f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = 750f),
         label = "tilePressScale",
@@ -2245,8 +2264,9 @@ private fun TactileCircleContainer(
         modifier = modifier
             .height(height)
             .graphicsLayer {
-                scaleX = tileScale
-                scaleY = tileScale
+                val s = tileScaleState.value
+                scaleX = s
+                scaleY = s
             }
             .clip(CircleShape)
             .background(bgColor)
@@ -2267,7 +2287,7 @@ private fun TactileCircleContainer(
         content(iconBounce.value, iconWiggle.value, contentTint)
         if (showPulseDot) {
             val pulse = rememberInfiniteTransition(label = "recPulse")
-            val dotAlpha by pulse.animateFloat(
+            val dotAlphaState = pulse.animateFloat(
                 initialValue = 0.35f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
@@ -2278,7 +2298,7 @@ private fun TactileCircleContainer(
                     .align(Alignment.TopEnd)
                     .padding(top = 11.dp, end = 13.dp)
                     .size(7.dp)
-                    .graphicsLayer { alpha = dotAlpha }
+                    .graphicsLayer { alpha = dotAlphaState.value }
                     .clip(CircleShape)
                     .background(Color(0xFF141414)),
             )
@@ -2301,7 +2321,7 @@ private fun AnimatedTactilePill(
     val scope = rememberCoroutineScope()
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val tileScale by animateFloatAsState(
+    val tileScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.94f else 1f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = 750f),
         label = "pillPressScale",
@@ -2323,8 +2343,9 @@ private fun AnimatedTactilePill(
         modifier = modifier
             .height(height)
             .graphicsLayer {
-                scaleX = tileScale
-                scaleY = tileScale
+                val s = tileScaleState.value
+                scaleX = s
+                scaleY = s
             }
             .clip(CircleShape)
             .background(bgColor)

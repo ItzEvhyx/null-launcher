@@ -1,3 +1,11 @@
-# Keep Null Launcher models & Hilt/Room generated classes safe under R8
+# Keep Null Launcher models, Hilt/Room generated classes, Shizuku & ML Kit Barcode Scanner safe under R8
 -keep class com.nullos.launcher.core.domain.model.** { *; }
 -keep class com.nullos.launcher.core.data.db.** { *; }
+-keep class rikka.shizuku.** { *; }
+-keep class moe.shizuku.** { *; }
+-dontwarn rikka.shizuku.**
+-dontwarn moe.shizuku.**
+-keep class com.google.mlkit.vision.codescanner.** { *; }
+-keep class com.google.android.gms.common.** { *; }
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**

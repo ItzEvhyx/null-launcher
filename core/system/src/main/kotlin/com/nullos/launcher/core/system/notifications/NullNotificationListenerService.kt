@@ -21,13 +21,20 @@ import android.os.Bundle
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.nullos.launcher.core.domain.model.InlineNotification
 import com.nullos.launcher.core.domain.model.NotificationActionItem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.lang.ref.WeakReference
 
 object NotificationStore {
@@ -196,10 +203,18 @@ object NotificationStore {
 
 class NullNotificationListenerService : NotificationListenerService() {
 
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var syncJob: Job? = null
+
+    // Cache decoded notification bitmaps by (key#postTime) so unchanged notifications cause ZERO GC/allocations
+    private val smallIconCache = LruCache<String, ImageBitmap>(64)
+    private val largeIconCache = LruCache<String, ImageBitmap>(48)
+    private val pictureCache = LruCache<String, ImageBitmap>(24)
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         NotificationStore.attach(this)
-        syncAll()
+        scheduleSync()
     }
 
     override fun onListenerDisconnected() {
@@ -207,19 +222,31 @@ class NullNotificationListenerService : NotificationListenerService() {
         super.onListenerDisconnected()
     }
 
+    override fun onDestroy() {
+        syncScope.cancel()
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        syncAll()
+        scheduleSync()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        syncAll()
+        scheduleSync()
     }
 
     fun refreshNow() {
-        syncAll()
+        scheduleSync()
     }
 
-    private fun syncAll() {
+    private fun scheduleSync() {
+        syncJob?.cancel()
+        syncJob = syncScope.launch {
+            syncAllInternal()
+        }
+    }
+
+    private fun syncAllInternal() {
         val active = runCatching { activeNotifications.orEmpty().toList() }.getOrDefault(emptyList())
         val pm = packageManager
 
@@ -325,15 +352,21 @@ class NullNotificationListenerService : NotificationListenerService() {
                 if (rawActions.isNotEmpty()) {
                     actionMap[sbn.key] = rawActions
                 }
-                extractSmallIconBitmap(sbn.notification)?.let { bmp ->
-                    smallIconMap[sbn.key] = bmp.asImageBitmap()
+                val cacheTag = "${sbn.key}#${sbn.postTime}"
+                val smallBmp = smallIconCache.get(cacheTag) ?: extractSmallIconBitmap(sbn.notification)?.asImageBitmap()?.also {
+                    smallIconCache.put(cacheTag, it)
                 }
-                extractAvatarBitmap(sbn.notification)?.let { bmp ->
-                    largeIconMap[sbn.key] = bmp.asImageBitmap()
+                if (smallBmp != null) smallIconMap[sbn.key] = smallBmp
+
+                val largeBmp = largeIconCache.get(cacheTag) ?: extractAvatarBitmap(sbn.notification)?.asImageBitmap()?.also {
+                    largeIconCache.put(cacheTag, it)
                 }
-                extractRichPictureBitmap(sbn.notification)?.let { bmp ->
-                    pictureMap[sbn.key] = bmp.asImageBitmap()
+                if (largeBmp != null) largeIconMap[sbn.key] = largeBmp
+
+                val picBmp = pictureCache.get(cacheTag) ?: extractRichPictureBitmap(sbn.notification)?.asImageBitmap()?.also {
+                    pictureCache.put(cacheTag, it)
                 }
+                if (picBmp != null) pictureMap[sbn.key] = picBmp
 
                 InlineNotification(
                     key = sbn.key,
