@@ -1,9 +1,12 @@
 package com.nullos.launcher.feature.onboarding
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -13,6 +16,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,11 +65,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.nullos.launcher.core.designsystem.brand.OfficialNullSigil
 import com.nullos.launcher.core.designsystem.brand.SplitVoidWordmark
 import com.nullos.launcher.core.designsystem.component.MonochromeCircleAppIcon
@@ -371,7 +380,7 @@ fun StillBreathWelcomeScreen(
 }
 
 /**
- * UX-03 · Pick Favorites (A–Z Checklist · Max 8 · Keyboard-Aware Selected Tray).
+ * UX-03 · Pick Favorites (A–Z Checklist · Max 9 · Keyboard-Aware Drag-to-Reorder Selected Tray).
  */
 @Composable
 fun PickFavoritesScreen(
@@ -382,6 +391,7 @@ fun PickFavoritesScreen(
     onConfirmSelection: (List<ComponentKey>) -> Unit,
     onSkip: () -> Unit,
 ) {
+    val view = LocalView.current
     val selected = remember {
         mutableStateListOf<ComponentKey>().apply {
             addAll(initialSelectedKeys.take(NullPreferences.MAX_FAVORITES))
@@ -390,7 +400,11 @@ fun PickFavoritesScreen(
     var filterQuery by remember { mutableStateOf("") }
     var isInteractive by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val trayListState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
+
+    var draggedTrayKey by remember { mutableStateOf<String?>(null) }
+    var draggedTrayOffsetX by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
         delay(320L)
@@ -588,19 +602,19 @@ fun PickFavoritesScreen(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(13.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     MonochromeCircleAppIcon(
                                         bitmap = iconBmp,
                                         fallbackLetter = app.displayLabel,
-                                        size = 32.dp,
+                                        size = 38.dp,
                                     )
                                     Text(
                                         text = app.displayLabel,
                                         color = if (isChecked) NullColors.PureWhite else NullColors.InkSecondary,
                                         fontWeight = if (isChecked) FontWeight.Medium else FontWeight.Normal,
-                                        fontSize = 15.5.sp,
+                                        fontSize = 16.5.sp,
                                     )
                                 }
 
@@ -657,7 +671,7 @@ fun PickFavoritesScreen(
                 }
             }
 
-            // Sticky Selected Preview Tray + CTA (pushed cleanly ABOVE the keyboard via imePadding!)
+            // Sticky Selected Preview Tray + CTA (scaled-up icons · hold & drag horizontally to reorder!)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -671,25 +685,132 @@ fun PickFavoritesScreen(
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut(),
                 ) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        items(selected, key = { it.stableId }) { key ->
-                            val entry = appByKey[key.stableId]
-                            var bmp by remember(key.stableId) { mutableStateOf(getCachedIcon(key)) }
-                            if (bmp == null) {
-                                LaunchedEffect(key.stableId) { bmp = loadIcon(key) }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Hold & drag to reorder · Tap to remove",
+                            color = NullColors.InkTertiary,
+                            fontSize = 11.sp,
+                        )
+                        LazyRow(
+                            state = trayListState,
+                            userScrollEnabled = draggedTrayKey == null,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            items(selected, key = { it.stableId }) { key ->
+                                val entry = appByKey[key.stableId]
+                                var bmp by remember(key.stableId) { mutableStateOf(getCachedIcon(key)) }
+                                if (bmp == null) {
+                                    LaunchedEffect(key.stableId) { bmp = loadIcon(key) }
+                                }
+                                val isDragged = draggedTrayKey == key.stableId
+                                val dragScale by animateFloatAsState(
+                                    targetValue = if (isDragged) 1.18f else 1f,
+                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 560f),
+                                    label = "trayDragScale",
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .zIndex(if (isDragged) 10f else 0f)
+                                        .then(
+                                            if (!isDragged) {
+                                                Modifier.animateItem(
+                                                    placementSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+                                                )
+                                            } else Modifier
+                                        )
+                                        .graphicsLayer {
+                                            translationX = if (isDragged) draggedTrayOffsetX else 0f
+                                            scaleX = dragScale
+                                            scaleY = dragScale
+                                        }
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isDragged) Color.White.copy(alpha = 0.20f) else Color.Transparent)
+                                        .border(
+                                            width = if (isDragged) 1.8.dp else 0.dp,
+                                            color = if (isDragged) NullColors.PureWhite else Color.Transparent,
+                                            shape = CircleShape,
+                                        )
+                                        .pointerInput(key.stableId) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = {
+                                                    draggedTrayKey = key.stableId
+                                                    draggedTrayOffsetX = 0f
+                                                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    if (draggedTrayKey != key.stableId) return@detectDragGesturesAfterLongPress
+                                                    change.consume()
+                                                    draggedTrayOffsetX += dragAmount.x
+
+                                                    val layoutInfo = trayListState.layoutInfo
+                                                    val visible = layoutInfo.visibleItemsInfo
+                                                    val curInfo = visible.firstOrNull { it.key == key.stableId }
+                                                        ?: return@detectDragGesturesAfterLongPress
+                                                    val curIdx = selected.indexOfFirst { it.stableId == key.stableId }
+                                                    // Wait for LazyRow layout pass to commit any in-flight swap before swapping again
+                                                    if (curIdx < 0 || curInfo.index != curIdx) return@detectDragGesturesAfterLongPress
+
+                                                    val draggedCenter = curInfo.offset + (curInfo.size * 0.5f) + draggedTrayOffsetX
+                                                    val viewportEnd = layoutInfo.viewportEndOffset.toFloat()
+                                                    if (draggedCenter > viewportEnd - 64f && dragAmount.x > 0f) {
+                                                        coroutineScope.launch { trayListState.scrollBy(22f) }
+                                                    } else if (draggedCenter < 64f && dragAmount.x < 0f) {
+                                                        coroutineScope.launch { trayListState.scrollBy(-22f) }
+                                                    }
+
+                                                    val targetInfo = when {
+                                                        dragAmount.x > 0f -> visible.firstOrNull { other ->
+                                                            other.index == curIdx + 1 && draggedCenter > other.offset + other.size * 0.40f
+                                                        }
+                                                        dragAmount.x < 0f -> visible.firstOrNull { other ->
+                                                            other.index == curIdx - 1 && draggedCenter < other.offset + other.size * 0.60f
+                                                        }
+                                                        else -> null
+                                                    }
+                                                    if (targetInfo != null) {
+                                                        val targetIdx = targetInfo.index.coerceIn(0, selected.lastIndex)
+                                                        if (targetIdx != curIdx) {
+                                                            val moved = selected.removeAt(curIdx)
+                                                            selected.add(targetIdx, moved)
+                                                            draggedTrayOffsetX += (curInfo.offset - targetInfo.offset)
+                                                            if (targetIdx == 0 || curIdx == 0) {
+                                                                coroutineScope.launch { trayListState.scrollToItem(0) }
+                                                            }
+                                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                                        }
+                                                    }
+                                                },
+                                                onDragEnd = {
+                                                    if (draggedTrayKey == key.stableId) {
+                                                        draggedTrayKey = null
+                                                        draggedTrayOffsetX = 0f
+                                                    }
+                                                },
+                                                onDragCancel = {
+                                                    if (draggedTrayKey == key.stableId) {
+                                                        draggedTrayKey = null
+                                                        draggedTrayOffsetX = 0f
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        .clickable(enabled = draggedTrayKey == null) {
+                                            selected.removeAll { it.stableId == key.stableId }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    MonochromeCircleAppIcon(
+                                        bitmap = bmp,
+                                        fallbackLetter = entry?.displayLabel ?: "?",
+                                        size = 46.dp,
+                                    )
+                                }
                             }
-                            MonochromeCircleAppIcon(
-                                bitmap = bmp,
-                                fallbackLetter = entry?.displayLabel ?: "?",
-                                size = 30.dp,
-                                modifier = Modifier.clickable {
-                                    selected.removeAll { it.stableId == key.stableId }
-                                },
-                            )
                         }
                     }
                 }

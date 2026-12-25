@@ -300,6 +300,10 @@ class LauncherViewModel @Inject constructor(
         viewModelScope.launch { appCatalogRepository.moveFavorite(key, delta) }
     }
 
+    fun reorderFavorites(orderedKeys: List<ComponentKey>) {
+        viewModelScope.launch { appCatalogRepository.reorderFavorites(orderedKeys) }
+    }
+
     fun unhideApp(key: ComponentKey) {
         viewModelScope.launch { appCatalogRepository.toggleHidden(key) }
     }
@@ -417,6 +421,7 @@ class LauncherViewModel @Inject constructor(
     fun openDndSettings() = systemControlBridge.openDndSettings()
     fun openWriteSettingsPermission() = systemControlBridge.openWriteSettingsPermission()
     fun openWallpaperBlurPermission() = systemControlBridge.openWallpaperBlurPermission()
+    fun openUsageAccessSettings() = systemControlBridge.openUsageAccessSettings()
     fun requestOrOpenShizuku() = systemControlBridge.requestOrOpenShizuku()
 
     fun togglePlayPause() = mediaSessionBridge.togglePlayPause()

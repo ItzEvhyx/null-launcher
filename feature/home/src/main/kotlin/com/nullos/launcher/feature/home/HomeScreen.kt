@@ -27,6 +27,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +51,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -68,11 +71,14 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -176,6 +182,7 @@ data class NullHomeActions(
     val onLaunchShortcut: (AppShortcutItem) -> Unit,
     val onUnpinFavorite: (ComponentKey) -> Unit,
     val onMoveFavorite: (ComponentKey, Int) -> Unit,
+    val onReorderFavorites: (List<ComponentKey>) -> Unit,
     val onOpenAppInfo: (ComponentKey) -> Unit,
     val onUninstallApp: (ComponentKey) -> Unit,
     val onSaveQuote: (String) -> Unit,
@@ -196,6 +203,7 @@ data class NullHomeActions(
     val onGrantWriteSettings: () -> Unit,
     val onGrantWallpaperBlur: () -> Unit,
     val onGrantDndAccess: () -> Unit,
+    val onGrantUsageAccess: () -> Unit,
     val onGrantShizukuAccess: () -> Unit,
 )
 
@@ -270,11 +278,15 @@ fun NullHomeScreen(
 
     var lastDownX by remember { mutableStateOf(0f) }
     var rootWidthPx by remember { mutableStateOf(1080f) }
+    val isTouchingFavoritesList = remember { mutableStateOf(false) }
+    var draggedFavKey by remember { mutableStateOf<String?>(null) }
+    var draggedFavOffsetY by remember { mutableFloatStateOf(0f) }
+    val isDraggingFavoriteState = rememberUpdatedState(draggedFavKey != null)
     val homeNestedScroll = remember {
         var overscrollY = 0f
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && !isOverlayOpen) {
+                if (source == NestedScrollSource.UserInput && !isOverlayOpen && !isDraggingFavoriteState.value) {
                     overscrollY += available.y
                     if (overscrollY > 82f) {
                         overscrollY = 0f
@@ -306,7 +318,9 @@ fun NullHomeScreen(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    if (isOverlayOpenState.value) return@awaitEachGesture
+                    if (isOverlayOpenState.value || isDraggingFavoriteState.value) return@awaitEachGesture
+                    // Never interfere with Android's bottom gesture navigation / Recents swipe-up zone
+                    if (down.position.y > size.height - 150f) return@awaitEachGesture
                     lastDownX = down.position.x
                     val startX = down.position.x
                     val startY = down.position.y
@@ -324,7 +338,7 @@ fun NullHomeScreen(
                             change.consume()
                             continue
                         }
-                        if (isOverlayOpenState.value) break
+                        if (isOverlayOpenState.value || isDraggingFavoriteState.value) break
                         val dx = change.position.x - startX
                         val dy = change.position.y - startY
 
@@ -388,8 +402,10 @@ fun NullHomeScreen(
                     indication = null,
                     onClick = { heldAppKey = null },
                     onLongClick = {
-                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                        actions.onOpenNullSettings()
+                        if (!isTouchingFavoritesList.value) {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            actions.onOpenNullSettings()
+                        }
                     },
                 ),
         ) {
@@ -448,10 +464,10 @@ fun NullHomeScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Zone 2: Uncontained Auto-Quoted Times New Roman Quote
+                // Zone 2: Uncontained Auto-Quoted Pure-White Times New Roman Quote
                 Text(
                     text = "“${state.preferences.homeQuote}”",
-                    color = NullColors.InkSecondary.copy(alpha = 0.90f),
+                    color = NullColors.PureWhite,
                     fontFamily = NullFonts.Serif,
                     fontSize = 18.sp,
                     lineHeight = 24.sp,
@@ -465,25 +481,59 @@ fun NullHomeScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Zone 3: Scaled Favorites Waterfall (up to 9 apps · tactile icon press/launch feedback + icon-origin app reveal!)
+                // Zone 3: Scaled Favorites Waterfall (up to 9 apps · tactile icon launch + hold & drag vertically to reorder!)
                 val notifCountsByPkg = remember(state.notifications) {
                     state.notifications
                         .filter { !it.isOngoing }
                         .groupingBy { it.packageName }
                         .eachCount()
                 }
+                val favListState = rememberLazyListState()
+                val favScope = rememberCoroutineScope()
+                val displayedFavorites = remember { mutableStateListOf<AppEntry>() }
+
+                LaunchedEffect(state.favorites, draggedFavKey) {
+                    if (draggedFavKey == null) {
+                        displayedFavorites.clear()
+                        displayedFavorites.addAll(state.favorites)
+                    }
+                }
+
                 LazyColumn(
+                    state = favListState,
+                    userScrollEnabled = draggedFavKey == null,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(end = 34.dp),
+                        .padding(end = 34.dp)
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                isTouchingFavoritesList.value = true
+                                try {
+                                    while (true) {
+                                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                                        if (ev.changes.none { it.pressed }) break
+                                    }
+                                } finally {
+                                    isTouchingFavoritesList.value = false
+                                }
+                            }
+                        },
                     verticalArrangement = Arrangement.spacedBy(NullSpacing.homeFavoriteGap),
                 ) {
-                    items(state.favorites, key = { it.key.stableId }) { app ->
-                        val isHeld = heldAppKey?.stableId == app.key.stableId
+                    items(displayedFavorites, key = { it.key.stableId }) { app ->
+                        val isHeld = heldAppKey?.stableId == app.key.stableId && draggedFavKey == null
+                        val isDraggingThis = draggedFavKey == app.key.stableId
+                        val dragScaleState = animateFloatAsState(
+                            targetValue = if (isDraggingThis) 1.04f else 1f,
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 540f),
+                            label = "favRowDragScale",
+                        )
                         FavoriteAppRow(
                             app = app,
                             isHeld = isHeld,
+                            isDragging = isDraggingThis,
                             badgeCount = notifCountsByPkg[app.key.packageName] ?: 0,
                             getCachedIcon = actions.getCachedIcon,
                             loadIcon = actions.loadIcon,
@@ -496,6 +546,60 @@ fun NullHomeScreen(
                                 heldAppKey = if (isHeld) null else app.key
                             },
                             onClearHold = { heldAppKey = null },
+                            onStartRowDrag = {
+                                heldAppKey = null
+                                draggedFavKey = app.key.stableId
+                                draggedFavOffsetY = 0f
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            },
+                            onRowDragDelta = { deltaY ->
+                                if (draggedFavKey != app.key.stableId) return@FavoriteAppRow
+                                draggedFavOffsetY += deltaY
+                                val layoutInfo = favListState.layoutInfo
+                                val visible = layoutInfo.visibleItemsInfo
+                                val curInfo = visible.firstOrNull { it.key == app.key.stableId } ?: return@FavoriteAppRow
+                                val curIdx = displayedFavorites.indexOfFirst { it.key.stableId == app.key.stableId }
+                                // Wait for LazyColumn layout pass to commit any in-flight swap before swapping again
+                                if (curIdx < 0 || curInfo.index != curIdx) return@FavoriteAppRow
+
+                                val draggedCenter = curInfo.offset + (curInfo.size * 0.5f) + draggedFavOffsetY
+                                val viewportEnd = layoutInfo.viewportEndOffset.toFloat()
+                                if (draggedCenter > viewportEnd - 72f && deltaY > 0f) {
+                                    favScope.launch { favListState.scrollBy(20f) }
+                                } else if (draggedCenter < 72f && deltaY < 0f) {
+                                    favScope.launch { favListState.scrollBy(-20f) }
+                                }
+
+                                val targetInfo = when {
+                                    deltaY > 0f -> visible.firstOrNull { other ->
+                                        other.index == curIdx + 1 && draggedCenter > other.offset + other.size * 0.40f
+                                    }
+                                    deltaY < 0f -> visible.firstOrNull { other ->
+                                        other.index == curIdx - 1 && draggedCenter < other.offset + other.size * 0.60f
+                                    }
+                                    else -> null
+                                }
+                                if (targetInfo != null) {
+                                    val targetIdx = targetInfo.index.coerceIn(0, displayedFavorites.lastIndex)
+                                    if (targetIdx != curIdx) {
+                                        val moved = displayedFavorites.removeAt(curIdx)
+                                        displayedFavorites.add(targetIdx, moved)
+                                        draggedFavOffsetY += (curInfo.offset - targetInfo.offset)
+                                        if (targetIdx == 0 || curIdx == 0) {
+                                            favScope.launch { favListState.scrollToItem(0) }
+                                        }
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    }
+                                }
+                            },
+                            onRowDragEnd = { commit ->
+                                if (draggedFavKey == app.key.stableId) {
+                                    val finalOrder = displayedFavorites.map { it.key }
+                                    draggedFavKey = null
+                                    draggedFavOffsetY = 0f
+                                    if (commit) actions.onReorderFavorites(finalOrder)
+                                }
+                            },
                             onMoveFavorite = { delta -> actions.onMoveFavorite(app.key, delta) },
                             onLaunchShortcut = {
                                 heldAppKey = null
@@ -513,9 +617,21 @@ fun NullHomeScreen(
                                 heldAppKey = null
                                 actions.onUninstallApp(app.key)
                             },
-                            modifier = Modifier.animateItem(
-                                placementSpec = spring(dampingRatio = 0.86f, stiffness = 420f),
-                            ),
+                            modifier = Modifier
+                                .zIndex(if (isDraggingThis) 10f else 0f)
+                                .then(
+                                    if (!isDraggingThis) {
+                                        Modifier.animateItem(
+                                            placementSpec = spring(dampingRatio = 0.84f, stiffness = 460f),
+                                        )
+                                    } else Modifier
+                                )
+                                .graphicsLayer {
+                                    translationY = if (isDraggingThis) draggedFavOffsetY else 0f
+                                    val ds = dragScaleState.value
+                                    scaleX = ds
+                                    scaleY = ds
+                                },
                         )
                     }
                 }
@@ -866,6 +982,7 @@ private fun NullHomeSheetsHost(
             onGrantWriteSettings = actions.onGrantWriteSettings,
             onGrantWallpaperBlur = actions.onGrantWallpaperBlur,
             onGrantDndAccess = actions.onGrantDndAccess,
+            onGrantUsageAccess = actions.onGrantUsageAccess,
             onGrantShizukuAccess = actions.onGrantShizukuAccess,
             onDismiss = onDismissSheet,
         )
@@ -1076,6 +1193,7 @@ private fun SignalBarsGlyph(bars: Int) {
 private fun FavoriteAppRow(
     app: AppEntry,
     isHeld: Boolean,
+    isDragging: Boolean,
     badgeCount: Int,
     getCachedIcon: (ComponentKey) -> ImageBitmap?,
     loadIcon: suspend (ComponentKey) -> ImageBitmap?,
@@ -1083,6 +1201,9 @@ private fun FavoriteAppRow(
     onLaunchApp: (View, Rect?) -> Unit,
     onToggleHold: () -> Unit,
     onClearHold: () -> Unit,
+    onStartRowDrag: () -> Unit,
+    onRowDragDelta: (Float) -> Unit,
+    onRowDragEnd: (Boolean) -> Unit,
     onMoveFavorite: (Int) -> Unit,
     onLaunchShortcut: (AppShortcutItem) -> Unit,
     onUnpin: () -> Unit,
@@ -1134,9 +1255,10 @@ private fun FavoriteAppRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .drawBehind {
                     val rowBgAlpha = when {
+                        isDragging -> 0.16f
                         isHeld -> 0.09f
                         else -> (pressProgressState.value * 0.08f).coerceAtLeast(highlightAlpha.value * 0.14f)
                     }
@@ -1144,22 +1266,27 @@ private fun FavoriteAppRow(
                         drawRect(Color.White.copy(alpha = rowBgAlpha))
                     }
                 }
+                .then(
+                    if (isDragging) {
+                        Modifier.border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    } else Modifier
+                )
                 .padding(
-                    horizontal = if (isHeld) 10.dp else 2.dp,
-                    vertical = if (isHeld) 8.dp else 2.dp,
+                    horizontal = if (isHeld || isDragging) 10.dp else 2.dp,
+                    vertical = if (isHeld || isDragging) 7.dp else 2.dp,
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(15.dp),
                 modifier = Modifier.weight(1f),
             ) {
                 // Strict Icon-Only Tap Hit Area with press squish, glow halo, and icon-origin app launch reveal!
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .onGloballyPositioned { coords ->
                             val win = coords.boundsInWindow()
                             val loc = IntArray(2)
@@ -1228,28 +1355,42 @@ private fun FavoriteAppRow(
                     MonochromeCircleAppIcon(
                         bitmap = bmp,
                         fallbackLetter = app.displayLabel,
-                        size = 30.dp,
+                        size = 34.dp,
                     )
                 }
 
-                // Label does NOT launch the app on tap (long-press still toggles quick options)
-                Text(
-                    text = app.displayLabel,
-                    color = if (isPressed) NullColors.PureWhite else NullColors.InkPrimary,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 16.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.combinedClickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onClearHold,
-                        onLongClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            onToggleHold()
-                        },
-                    ),
-                )
+                // Label does NOT launch the app on tap; holding & dragging on the label/row reorders vertically!
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .pointerInput(app.key.stableId) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { onStartRowDrag() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    onRowDragDelta(dragAmount.y)
+                                },
+                                onDragEnd = { onRowDragEnd(true) },
+                                onDragCancel = { onRowDragEnd(false) },
+                            )
+                        }
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onClearHold,
+                        )
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = app.displayLabel,
+                        color = if (isPressed || isDragging) NullColors.PureWhite else NullColors.InkPrimary,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 17.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             if (isHeld) {

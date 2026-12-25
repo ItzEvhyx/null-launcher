@@ -225,6 +225,7 @@ data class ControlCenterActions(
     val onHoldBluetooth: () -> Unit,
     val onToggleMobileData: () -> Boolean,
     val onHoldMobileData: () -> Unit,
+    val onGrantUsageAccess: () -> Unit,
     val onRequestPhoneStatePermission: () -> Unit,
     val onToggleBatterySaver: () -> Unit,
     val onHoldBatterySaver: () -> Unit,
@@ -499,6 +500,11 @@ fun SystemShadeOverlay(
                     showMobileDataPopup = false
                     onDismissShade()
                     controlActions.onHoldMobileData()
+                },
+                onGrantUsageAccess = {
+                    showMobileDataPopup = false
+                    onDismissShade()
+                    controlActions.onGrantUsageAccess()
                 },
                 onDismiss = { showMobileDataPopup = false },
             )
@@ -1865,6 +1871,7 @@ private fun MobileDataPopupModal(
     onToggleMobileData: () -> Unit,
     onSelectSim: (SimCardInfo) -> Unit,
     onMoreSettings: () -> Unit,
+    onGrantUsageAccess: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     Box(
@@ -1969,6 +1976,34 @@ private fun MobileDataPopupModal(
                             )
                         }
                     }
+                }
+            }
+
+            if (!state.hasUsageStatsAccess) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                        .clickable(onClick = onGrantUsageAccess)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Allow Usage Access for live MB",
+                        color = NullColors.InkPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = NullColors.InkSecondary,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
 

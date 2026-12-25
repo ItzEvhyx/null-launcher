@@ -103,6 +103,16 @@ class AppCatalogRepository @Inject constructor(
         dao.upsertAll(reindexed)
     }
 
+    suspend fun reorderFavorites(orderedKeys: List<ComponentKey>) {
+        val favs = dao.getFavoritesOnce().associateBy { it.stableId }
+        val updated = orderedKeys.mapIndexedNotNull { idx, key ->
+            favs[key.stableId]?.copy(favoriteRank = idx)
+        }
+        if (updated.isNotEmpty()) {
+            dao.upsertAll(updated)
+        }
+    }
+
     suspend fun toggleHidden(key: ComponentKey) {
         val existing = dao.findById(key.stableId)
         val nextHidden = !(existing?.isHidden ?: false)

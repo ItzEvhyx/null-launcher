@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsNone
@@ -558,6 +559,7 @@ fun QuietPermissionsBottomSheet(
     onGrantWriteSettings: () -> Unit,
     onGrantWallpaperBlur: () -> Unit,
     onGrantDndAccess: () -> Unit,
+    onGrantUsageAccess: () -> Unit,
     onGrantShizukuAccess: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -577,6 +579,13 @@ fun QuietPermissionsBottomSheet(
             desc = "Direct 1-tap Focus toggle in Controls",
             granted = permissionState.hasDndAccess,
             onAllow = onGrantDndAccess,
+        )
+        PermissionRow(
+            icon = Icons.Rounded.DataUsage,
+            title = "Live Mobile Data",
+            desc = "Exact daily cellular MB consumed today",
+            granted = permissionState.hasUsageStatsAccess,
+            onAllow = onGrantUsageAccess,
         )
         if (permissionState.isShizukuInstalled) {
             PermissionRow(

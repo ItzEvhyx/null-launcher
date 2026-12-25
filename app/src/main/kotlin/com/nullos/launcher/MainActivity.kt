@@ -129,7 +129,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var currentStatusBarHidden: Boolean? = null
+
     private fun applyImmersiveStatusBar(hideSystemStatusBar: Boolean) {
+        if (currentStatusBarHidden == hideSystemStatusBar) return
+        currentStatusBarHidden = hideSystemStatusBar
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         if (hideSystemStatusBar) {
@@ -253,17 +257,16 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
-        // Render top status strip flush inside the top cutout band & request highest (120Hz) display refresh rate
+        // Render top status strip flush inside the top cutout band.
+        // Do NOT hard-pin preferredDisplayModeId: on LTPO 120Hz panels, pinning modeId causes
+        // repeated 60Hz <-> 120Hz hardware modesets when exiting apps or entering Recents,
+        // stalling SurfaceFlinger DequeueBuffer by 20-30ms/frame! Let native frameRateBoostOnTouch handle 120Hz.
         runCatching {
             val lp = window.attributes
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             } else {
                 lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-            }
-            val bestMode = display?.supportedModes?.maxByOrNull { it.refreshRate }
-            if (bestMode != null) {
-                lp.preferredDisplayModeId = bestMode.modeId
             }
             window.attributes = lp
         }
@@ -384,6 +387,7 @@ private fun NullLauncherRoot(
             onLaunchShortcut = viewModel::launchShortcut,
             onUnpinFavorite = viewModel::unpinFavorite,
             onMoveFavorite = viewModel::moveFavorite,
+            onReorderFavorites = viewModel::reorderFavorites,
             onOpenAppInfo = viewModel::openAppInfo,
             onUninstallApp = viewModel::uninstallApp,
             onSaveQuote = viewModel::saveQuote,
@@ -416,6 +420,7 @@ private fun NullLauncherRoot(
                 onHoldBluetooth = viewModel::openBluetoothSettings,
                 onToggleMobileData = viewModel::toggleMobileData,
                 onHoldMobileData = viewModel::openMobileDataMoreSettings,
+                onGrantUsageAccess = viewModel::openUsageAccessSettings,
                 onRequestPhoneStatePermission = onRequestPhoneStatePermission,
                 onToggleBatterySaver = viewModel::toggleBatterySaver,
                 onHoldBatterySaver = viewModel::openBatterySaverSettings,
@@ -444,6 +449,7 @@ private fun NullLauncherRoot(
             onGrantWriteSettings = viewModel::openWriteSettingsPermission,
             onGrantWallpaperBlur = viewModel::openWallpaperBlurPermission,
             onGrantDndAccess = viewModel::openDndSettings,
+            onGrantUsageAccess = viewModel::openUsageAccessSettings,
             onGrantShizukuAccess = viewModel::requestOrOpenShizuku,
         )
     }

@@ -53,7 +53,7 @@ object NullSpacing {
     val lg = 16.dp
     val xl = 20.dp
     val xxl = 24.dp
-    val homeFavoriteGap = 14.dp
+    val homeFavoriteGap = 10.dp
 }
 
 object NullRadii {

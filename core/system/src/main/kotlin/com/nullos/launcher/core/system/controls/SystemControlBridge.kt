@@ -2,9 +2,11 @@ package com.nullos.launcher.core.system.controls
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.app.usage.NetworkStatsManager
+import android.os.Process
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
@@ -74,9 +76,9 @@ class SystemControlBridge @Inject constructor(
         const val WELIFE_PACKAGE = "com.smartlife.nebula"
         const val GITHUB_PACKAGE = "com.github.android"
         private const val DATA_PREFS = "null_daily_mobile_data"
-        private const val KEY_DAY = "day_iso_v3"
-        private const val KEY_BASE_BYTES = "base_mobile_bytes_v3"
-        private const val KEY_LAST_DELTA = "last_mobile_delta_v3"
+        private const val KEY_DAY = "day_iso_v4"
+        private const val KEY_BASE_BYTES = "base_mobile_bytes_v4"
+        private const val KEY_LAST_DELTA = "last_mobile_delta_v4"
         private const val ACTION_WIFI_AP_STATE_CHANGED = "android.net.wifi.WIFI_AP_STATE_CHANGED"
         private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
         private const val EXTRA_WIFI_AP_STATE = "wifi_state"
@@ -389,9 +391,10 @@ class SystemControlBridge @Inject constructor(
         val hasPhoneState = ContextCompat.checkSelfPermission(
             context, Manifest.permission.READ_PHONE_STATE
         ) == PackageManager.PERMISSION_GRANTED
+        val hasUsageStats = hasUsageStatsPermission()
 
         val simCards = readSimCards(hasPhoneState)
-        val dailyDataLabel = readDailyMobileDataUsage()
+        val dailyDataLabel = readDailyMobileDataUsage(hasUsageStats)
 
         val hasWeLife = hasWeLifeInstalled
 
@@ -416,6 +419,7 @@ class SystemControlBridge @Inject constructor(
             bluetoothEnabled = btEnabled,
             mobileDataEnabled = mobileDataOn,
             mobileDataUsageLabel = dailyDataLabel,
+            hasUsageStatsAccess = hasUsageStats,
             simCards = simCards,
             hasPhoneStatePermission = hasPhoneState,
             batterySaverEnabled = powerManager.isPowerSaveMode,
@@ -552,60 +556,90 @@ class SystemControlBridge @Inject constructor(
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun readDailyMobileDataUsage(): String {
-        val exactBytes = runCatching {
-            val startOfDayMs = LocalDate.now()
-                .atStartOfDay(ZoneId.systemDefault())
-                .toInstant()
-                .toEpochMilli()
-            val nowMs = System.currentTimeMillis()
-            @Suppress("DEPRECATION")
-            val bucket = networkStatsManager?.querySummaryForDevice(
-                ConnectivityManager.TYPE_MOBILE,
-                null,
-                startOfDayMs,
-                nowMs,
+    private fun hasUsageStatsPermission(): Boolean {
+        return runCatching {
+            val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
+            val mode = appOps.unsafeCheckOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName,
             )
-            if (bucket != null) (bucket.rxBytes + bucket.txBytes).coerceAtLeast(0L) else null
-        }.getOrNull()
+            mode == AppOpsManager.MODE_ALLOWED
+        }.getOrDefault(false)
+    }
 
-        val bytesToday = if (exactBytes != null) {
-            exactBytes
-        } else {
-            val rx = TrafficStats.getMobileRxBytes()
-            val tx = TrafficStats.getMobileTxBytes()
-            val today = LocalDate.now().toString()
-            val savedDay = dataPrefs.getString(KEY_DAY, null)
-            if (rx < 0L || tx < 0L || (rx + tx) == 0L) {
-                // Transient MediaTek sleep/offline read -> preserve today's delta, never wipe baseline
-                if (savedDay == today) dataPrefs.getLong(KEY_LAST_DELTA, 0L) else 0L
-            } else {
-                val totalSinceBoot = rx + tx
-                val storedBase = dataPrefs.getLong(KEY_BASE_BYTES, -1L)
-                if (savedDay != today || storedBase <= 0L) {
-                    dataPrefs.edit()
-                        .putString(KEY_DAY, today)
-                        .putLong(KEY_BASE_BYTES, totalSinceBoot)
-                        .putLong(KEY_LAST_DELTA, 0L)
-                        .apply()
-                    0L
-                } else if (totalSinceBoot < storedBase) {
-                    // Genuine counter wrap / device reboot -> re-anchor cleanly at current boot counter
-                    dataPrefs.edit()
-                        .putLong(KEY_BASE_BYTES, totalSinceBoot)
-                        .putLong(KEY_LAST_DELTA, 0L)
-                        .apply()
-                    0L
-                } else {
-                    val delta = (totalSinceBoot - storedBase).coerceAtLeast(0L)
-                    dataPrefs.edit().putLong(KEY_LAST_DELTA, delta).apply()
-                    delta
-                }
+    @SuppressLint("MissingPermission")
+    private fun readDailyMobileDataUsage(hasUsageStats: Boolean): String {
+        // Tier 1: Exact kernel-level Android NetworkStatsManager cellular usage for today (00:00 -> now)
+        if (hasUsageStats) {
+            val exactBytes = runCatching {
+                val startOfDayMs = LocalDate.now()
+                    .atStartOfDay(ZoneId.systemDefault())
+                    .toInstant()
+                    .toEpochMilli()
+                val nowMs = System.currentTimeMillis()
+                @Suppress("DEPRECATION")
+                val bucket = networkStatsManager?.querySummaryForDevice(
+                    ConnectivityManager.TYPE_MOBILE,
+                    null,
+                    startOfDayMs,
+                    nowMs,
+                )
+                if (bucket != null) (bucket.rxBytes + bucket.txBytes).coerceAtLeast(0L) else null
+            }.getOrNull()
+            if (exactBytes != null) {
+                return formatDataMb(exactBytes)
             }
         }
 
-        return formatDataMb(bytesToday)
+        // Tier 2: OEM System daily traffic counter when exposed (e.g. TECNO HiOS qs_user_daily_traffic_data)
+        val oemDailyBytes = runCatching {
+            Settings.Global.getLong(context.contentResolver, "qs_user_daily_traffic_data", -1L)
+        }.getOrDefault(-1L)
+        if (oemDailyBytes >= 0L) {
+            return formatDataMb(oemDailyBytes)
+        }
+
+        // Tier 3: Safe incremental cellular delta fallback (immune to multi-interface ccmni/rmnet boot-counter jumps!)
+        val today = LocalDate.now().toString()
+        val savedDay = dataPrefs.getString(KEY_DAY, null)
+        val savedDelta = if (savedDay == today) dataPrefs.getLong(KEY_LAST_DELTA, 0L) else 0L
+        val onCellular = runCatching {
+            connectivityManager?.getNetworkCapabilities(connectivityManager.activeNetwork)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        }.getOrDefault(false)
+
+        val rx = TrafficStats.getMobileRxBytes()
+        val tx = TrafficStats.getMobileTxBytes()
+        if (rx < 0L || tx < 0L || (rx + tx) == 0L) {
+            return formatDataMb(savedDelta)
+        }
+
+        val totalSinceBoot = rx + tx
+        val storedBase = dataPrefs.getLong(KEY_BASE_BYTES, -1L)
+        if (savedDay != today || storedBase <= 0L) {
+            dataPrefs.edit()
+                .putString(KEY_DAY, today)
+                .putLong(KEY_BASE_BYTES, totalSinceBoot)
+                .putLong(KEY_LAST_DELTA, 0L)
+                .apply()
+            return formatDataMb(0L)
+        }
+
+        val rawStep = totalSinceBoot - storedBase
+        // Reject impossible single-poll interface-flap spikes (e.g. MediaTek ccmni0 waking with 4GB boot counter)
+        val maxPlausibleJump = 128L * 1024L * 1024L
+        if (!onCellular || rawStep < 0L || rawStep > maxPlausibleJump) {
+            dataPrefs.edit().putLong(KEY_BASE_BYTES, totalSinceBoot).apply()
+            return formatDataMb(savedDelta)
+        }
+
+        val nextDelta = (savedDelta + rawStep).coerceAtLeast(0L)
+        dataPrefs.edit()
+            .putLong(KEY_BASE_BYTES, totalSinceBoot)
+            .putLong(KEY_LAST_DELTA, nextDelta)
+            .apply()
+        return formatDataMb(nextDelta)
     }
 
     /** Always measure mobile data in MB (never GB), matching the original system control center. */
@@ -1024,6 +1058,16 @@ class SystemControlBridge @Inject constructor(
         }
     }
 
+    fun openUsageAccessSettings() {
+        val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
+            data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }.onFailure {
+            launchSettingsIntent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+        }
+    }
+
     fun requestOrOpenShizuku() = shizuku.requestOrOpenShizuku()
 
     fun createDefaultHomeIntent(): Intent {
@@ -1043,6 +1087,7 @@ class SystemControlBridge @Inject constructor(
         val hasWrite = Settings.System.canWrite(context)
         val hasWallBlur = android.os.Environment.isExternalStorageManager()
         val hasDnd = runCatching { notificationManager.isNotificationPolicyAccessGranted }.getOrDefault(false)
+        val hasUsageStats = hasUsageStatsPermission()
         val hasShizuku = shizuku.isAuthorized()
         val shizukuInstalled = shizuku.isShizukuInstalled()
         if (hasShizuku) shizuku.ensureBound()
@@ -1053,6 +1098,7 @@ class SystemControlBridge @Inject constructor(
             hasWriteSettings = hasWrite,
             hasWallpaperBlurAccess = hasWallBlur,
             hasDndAccess = hasDnd,
+            hasUsageStatsAccess = hasUsageStats,
             hasShizukuAccess = hasShizuku,
             isShizukuInstalled = shizukuInstalled,
         )

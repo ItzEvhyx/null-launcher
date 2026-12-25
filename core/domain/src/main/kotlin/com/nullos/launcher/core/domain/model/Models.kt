@@ -150,7 +150,8 @@ data class ControlCenterState(
     val wifiEnabled: Boolean = true,
     val bluetoothEnabled: Boolean = false,
     val mobileDataEnabled: Boolean = true,
-    val mobileDataUsageLabel: String = "0.00 MB",
+    val mobileDataUsageLabel: String = "0 MB",
+    val hasUsageStatsAccess: Boolean = false,
     val simCards: List<SimCardInfo> = emptyList(),
     val hasPhoneStatePermission: Boolean = false,
     val batterySaverEnabled: Boolean = false,
@@ -179,6 +180,7 @@ data class PermissionState(
     val hasWriteSettings: Boolean = false,
     val hasWallpaperBlurAccess: Boolean = false,
     val hasDndAccess: Boolean = false,
+    val hasUsageStatsAccess: Boolean = false,
     val hasShizukuAccess: Boolean = false,
     val isShizukuInstalled: Boolean = false,
 )
