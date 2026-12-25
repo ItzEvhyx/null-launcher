@@ -20,6 +20,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.nullos.launcher.core.system.controls.BluetoothTapOutcome
 import com.nullos.launcher.core.system.controls.NullScreenRecordService
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -98,8 +99,6 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
         if (connectGranted) {
             toggleBluetoothDirectlyOrPrompt()
-        } else {
-            viewModel.openBluetoothSettings()
         }
     }
 
@@ -189,8 +188,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleBluetoothDirectlyOrPrompt() {
-        // 1. Try Shizuku / direct BluetoothAdapter toggle first
-        if (viewModel.tryToggleBluetoothDirectly()) return
+        // 1. Try Shizuku / direct BluetoothAdapter toggle first (NEVER opens Settings on tap!)
+        when (viewModel.tryToggleBluetoothDirectly()) {
+            BluetoothTapOutcome.HANDLED_DIRECTLY,
+            BluetoothTapOutcome.BLOCKED_DISABLE_NEEDS_SHIZUKU -> return
+            BluetoothTapOutcome.NEEDS_PERMISSION_OR_ENABLE_DIALOG -> Unit
+        }
 
         // 2. Request BLUETOOTH_CONNECT + BLUETOOTH_SCAN runtime permissions once so we can enable + scan in-place
         val hasConnect = ContextCompat.checkSelfPermission(
@@ -209,8 +212,6 @@ class MainActivity : ComponentActivity() {
         // 3. Lightweight native OS "Turn on Bluetooth?" popup right over Control Center (NOT full Settings!) + starts scanning!
         runCatching {
             bluetoothEnableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
-        }.onFailure {
-            viewModel.openBluetoothSettings()
         }
     }
 
@@ -340,8 +341,10 @@ private fun NullLauncherRoot(
     val notifications by viewModel.notifications.collectAsStateWithLifecycle()
     val notificationSmallIcons by viewModel.notificationSmallIcons.collectAsStateWithLifecycle()
     val controlState by viewModel.controlState.collectAsStateWithLifecycle()
+    val controlNotice by viewModel.controlNotice.collectAsStateWithLifecycle()
     val permissionState by viewModel.permissionState.collectAsStateWithLifecycle()
     val browsers by viewModel.browsers.collectAsStateWithLifecycle()
+    val musicApps by viewModel.musicApps.collectAsStateWithLifecycle()
     val routeOverride by viewModel.routeOverride.collectAsStateWithLifecycle()
     val skippedDefaultHome by viewModel.skippedDefaultHome.collectAsStateWithLifecycle()
     val unlockRippleNonce by viewModel.unlockRippleNonce.collectAsStateWithLifecycle()
@@ -425,12 +428,17 @@ private fun NullLauncherRoot(
                 val defaultBrowserLabel = browsers
                     .firstOrNull { it.packageName == activePrefs.defaultBrowserPackage }
                     ?.label
+                val defaultMusicAppLabel = musicApps
+                    .firstOrNull { it.packageName == activePrefs.defaultMusicAppPackage }
+                    ?.label
+                    ?: allApps.firstOrNull { it.key.packageName == activePrefs.defaultMusicAppPackage }?.displayLabel
                 NullSettingsScreen(
                     preferences = activePrefs,
                     favoriteCount = favorites.size,
                     hiddenApps = hiddenApps,
                     permissionState = permissionState,
                     defaultBrowserLabel = defaultBrowserLabel,
+                    defaultMusicAppLabel = defaultMusicAppLabel,
                     onBack = viewModel::closeOverrideToHome,
                     onEditFavorites = viewModel::openEditFavoritesFromSettings,
                     onOpenClockStyles = { viewModel.openHomeSheetFromSettings(ActiveSheet.CLOCK_STYLES) },
@@ -441,6 +449,7 @@ private fun NullLauncherRoot(
                     onTestUnlockRipple = viewModel::previewUnlockRippleFromSettings,
                     onToggleImmersiveTopSwipe = viewModel::setImmersiveTopSwipeOverride,
                     onOpenBrowserPicker = { viewModel.openHomeSheetFromSettings(ActiveSheet.BROWSER_PICKER) },
+                    onOpenMusicPicker = { viewModel.openHomeSheetFromSettings(ActiveSheet.MUSIC_APP_PICKER) },
                     onReplayWelcome = viewModel::replayWelcomeFromSettings,
                     onOpenPermissions = { viewModel.openHomeSheetFromSettings(ActiveSheet.PERMISSIONS) },
                     onUnhideApp = viewModel::unhideApp,
@@ -464,8 +473,10 @@ private fun NullLauncherRoot(
                         notifications = notifications,
                         notificationSmallIcons = notificationSmallIcons,
                         controlState = controlState,
+                        controlNotice = controlNotice,
                         permissionState = permissionState,
                         browsers = browsers,
+                        musicApps = musicApps,
                         weLifePackage = viewModel.weLifePackage,
                         unlockRippleNonce = unlockRippleNonce,
                         homeResetNonce = homeResetNonce,
@@ -494,6 +505,9 @@ private fun NullLauncherRoot(
                         onResetQuote = viewModel::resetQuote,
                         onSelectClockStyle = viewModel::selectClockStyle,
                         onWebSearch = viewModel::performWebSearch,
+                        onOpenMusicApp = viewModel::openMusicApp,
+                        onOpenActiveOrDefaultMusicApp = viewModel::openActiveOrDefaultMusicApp,
+                        onDismissControlNotice = viewModel::clearControlNotice,
                         onOpenNullSettings = viewModel::openSettings,
                         onOpenNotification = viewModel::openNotification,
                         onTriggerNotificationAction = viewModel::triggerNotificationAction,
@@ -535,6 +549,7 @@ private fun NullLauncherRoot(
                             onOpenSystemSettings = viewModel::openSystemSettings,
                             onOpenWeLife = viewModel::openWeLifeApp,
                             onHoldWeLife = viewModel::openWeLifeAppInfo,
+                            onTapMusicPlayer = { viewModel.openActiveOrDefaultMusicApp() },
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onSkipPrev = viewModel::skipPrev,
                             onSkipNext = viewModel::skipNext,

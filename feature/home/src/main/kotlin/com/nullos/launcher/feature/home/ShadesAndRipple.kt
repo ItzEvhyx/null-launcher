@@ -28,6 +28,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -101,6 +103,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,6 +123,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.layout.ContentScale
@@ -140,10 +144,12 @@ import com.nullos.launcher.core.designsystem.theme.NullColors
 import com.nullos.launcher.core.designsystem.theme.NullFonts
 import com.nullos.launcher.core.designsystem.theme.NullRadii
 import com.nullos.launcher.core.domain.model.ControlCenterState
+import com.nullos.launcher.core.domain.model.ControlInlineNotice
 import com.nullos.launcher.core.domain.model.InlineNotification
 import com.nullos.launcher.core.domain.model.MediaState
 import com.nullos.launcher.core.domain.model.SimCardInfo
 import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -231,6 +237,7 @@ data class ControlCenterActions(
     val onOpenSystemSettings: () -> Unit,
     val onOpenWeLife: () -> Unit,
     val onHoldWeLife: () -> Unit,
+    val onTapMusicPlayer: () -> Unit,
     val onTogglePlayPause: () -> Unit,
     val onSkipPrev: () -> Unit,
     val onSkipNext: () -> Unit,
@@ -243,6 +250,7 @@ fun SystemShadeOverlay(
     notificationSmallIcons: Map<String, ImageBitmap>,
     hasNotificationAccess: Boolean,
     controlState: ControlCenterState,
+    controlNotice: ControlInlineNotice?,
     mediaState: MediaState,
     albumArt: ImageBitmap?,
     weLifePackage: String,
@@ -254,6 +262,8 @@ fun SystemShadeOverlay(
     onDismissNotification: (String) -> Unit,
     onClearAllNotifications: () -> Unit,
     onOpenPermissions: () -> Unit,
+    onDismissNotice: () -> Unit,
+    onNoticeAction: (ControlInlineNotice) -> Unit,
     controlActions: ControlCenterActions,
     onDismissShade: () -> Unit,
 ) {
@@ -431,6 +441,69 @@ fun SystemShadeOverlay(
                             onShowMobileDataPopup = { showMobileDataPopup = true },
                             onDismissShade = onDismissShade,
                         )
+                    }
+                }
+            }
+        }
+
+        // Auto-dismiss inline Control Center hint after 4.2s
+        LaunchedEffect(controlNotice?.nonce) {
+            if (controlNotice != null) {
+                delay(4_200L)
+                onDismissNotice()
+            }
+        }
+
+        // Sleek in-shade monochrome notice pill (when Android 15 requires Shizuku / DND grant for 1-tap toggle)
+        AnimatedVisibility(
+            visible = controlNotice != null && mode == ShadeMode.CONTROL_CENTER && !showMobileDataPopup,
+            enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.95f, animationSpec = spring(stiffness = 700f)),
+            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.95f, animationSpec = spring(stiffness = 700f)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        ) {
+            controlNotice?.let { notice ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xEB151517))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
+                        .clickable { onDismissNotice() }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = notice.message,
+                        color = NullColors.PureWhite,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 10.dp),
+                    )
+                    if (notice.actionLabel != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(NullColors.PureWhite)
+                                .clickable {
+                                    onDismissNotice()
+                                    onNoticeAction(notice)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = notice.actionLabel!!,
+                                color = NullColors.PureBlack,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -1348,7 +1421,8 @@ private fun UpgradedControlCenterContent(
             }
         }
 
-        // Row 6: Rotating Vinyl Music Player Card (UNCHANGED — Spinning Vinyl on Left · Details & Controls on Right)
+        // Row 6: Rotating Vinyl Music Player Card (Tap opens preferred/active Music App!)
+        val isNothingPlaying = !mediaState.isPlaying && !mediaState.hasActiveSession && mediaState.title.isBlank()
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1358,7 +1432,10 @@ private fun UpgradedControlCenterContent(
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
-                    onClick = {},
+                    onClick = {
+                        onDismissShade()
+                        actions.onTapMusicPlayer()
+                    },
                 )
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1478,7 +1555,14 @@ private fun UpgradedControlCenterContent(
                         imageVector = if (mediaState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = "Play/Pause",
                         tint = NullColors.PureWhite,
-                        modifier = Modifier.size(26.dp).clickable(onClick = actions.onTogglePlayPause),
+                        modifier = Modifier.size(26.dp).clickable {
+                            if (isNothingPlaying) {
+                                onDismissShade()
+                                actions.onTapMusicPlayer()
+                            } else {
+                                actions.onTogglePlayPause()
+                            }
+                        },
                     )
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
@@ -1679,8 +1763,27 @@ private fun StandaloneVerticalLiquidSlider(
     modifier: Modifier = Modifier,
 ) {
     var heightPx by remember { mutableFloatStateOf(1f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(fraction.coerceIn(0.04f, 1f)) }
+    val latestFraction by rememberUpdatedState(fraction.coerceIn(0.04f, 1f))
+    val latestOnValueChange by rememberUpdatedState(onValueChange)
+    val latestOnLongPress by rememberUpdatedState(onLongPress)
+    val sliderScope = rememberCoroutineScope()
     val view = LocalView.current
-    val clamped = fraction.coerceIn(0f, 1f)
+
+    LaunchedEffect(fraction, isDragging) {
+        if (!isDragging) {
+            dragFraction = fraction.coerceIn(0.04f, 1f)
+        }
+    }
+
+    val animatedIdleFraction by animateFloatAsState(
+        targetValue = dragFraction,
+        animationSpec = spring(dampingRatio = 0.88f, stiffness = 900f),
+        label = "sliderTapSpring",
+    )
+    // Pure 120fps direct local tracking while finger is down; silky spring on tap/external jumps
+    val clamped = (if (isDragging) dragFraction else animatedIdleFraction).coerceIn(0.04f, 1f)
 
     Box(
         modifier = modifier
@@ -1689,26 +1792,57 @@ private fun StandaloneVerticalLiquidSlider(
             .background(Color(0xA6101010))
             .border(1.dp, GlassBorderBrush, RoundedCornerShape(NullRadii.controlSlider))
             .onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }
-            .pointerInput(onLongPress) {
-                detectTapGestures(
-                    onTap = { offset ->
-                        val next = (1f - (offset.y / heightPx)).coerceIn(0.04f, 1f)
-                        onValueChange(next)
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    },
-                    onLongPress = onLongPress?.let { handler ->
-                        {
-                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                            handler()
-                        }
-                    },
-                )
-            }
             .pointerInput(Unit) {
-                detectVerticalDragGestures { change, _ ->
-                    change.consume()
-                    val next = (1f - (change.position.y / heightPx)).coerceIn(0.04f, 1f)
-                    onValueChange(next)
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val downPos = down.position
+                    val startFrac = latestFraction
+                    var moved = false
+                    var longPressed = false
+                    val longPressJob = latestOnLongPress?.let { handler ->
+                        sliderScope.launch {
+                            delay(480L)
+                            if (!moved) {
+                                longPressed = true
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                handler()
+                            }
+                        }
+                    }
+
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (!moved && !longPressed) {
+                                    val tapFrac = (1f - (downPos.y / heightPx)).coerceIn(0.04f, 1f)
+                                    dragFraction = tapFrac
+                                    latestOnValueChange(tapFrac)
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                }
+                                change.consume()
+                                break
+                            }
+                            val deltaY = change.position.y - downPos.y
+                            if (!moved && abs(deltaY) > 6f) {
+                                moved = true
+                                longPressJob?.cancel()
+                                isDragging = true
+                                dragFraction = startFrac
+                            }
+                            if (moved) {
+                                // Smooth 1:1 relative finger tracking (matches SystemUI / iOS sliders)
+                                change.consume()
+                                val next = (startFrac - (deltaY / heightPx)).coerceIn(0.04f, 1f)
+                                dragFraction = next
+                                latestOnValueChange(next)
+                            }
+                        }
+                    } finally {
+                        longPressJob?.cancel()
+                        isDragging = false
+                    }
                 }
             },
         contentAlignment = Alignment.BottomCenter,
@@ -1716,7 +1850,7 @@ private fun StandaloneVerticalLiquidSlider(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(clamped.coerceIn(0.04f, 1f))
+                .fillMaxHeight(clamped)
                 .background(NullColors.PureWhite)
         )
         Icon(

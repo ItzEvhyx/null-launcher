@@ -107,6 +107,19 @@ data class BrowserApp(
     val label: String,
 )
 
+data class MusicApp(
+    val packageName: String,
+    val label: String,
+)
+
+data class ControlInlineNotice(
+    val message: String,
+    val actionLabel: String? = null,
+    val isDndAction: Boolean = false,
+    val isShizukuAction: Boolean = false,
+    val nonce: Long = 0L,
+)
+
 data class WebSearchPreview(
     val query: String,
     val heading: String? = null,
@@ -178,6 +191,7 @@ data class NullPreferences(
     val use24HourClock: Boolean = false,
     val githubUsername: String = DEFAULT_GITHUB_USER,
     val defaultBrowserPackage: String? = null,
+    val defaultMusicAppPackage: String? = null,
     val unlockRippleEnabled: Boolean = true,
     val showGestureTip: Boolean = false,
     val immersiveTopSwipeOverride: Boolean = true,

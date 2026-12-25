@@ -14,9 +14,11 @@ import com.nullos.launcher.core.domain.model.BrowserApp
 import com.nullos.launcher.core.domain.model.ClockStyle
 import com.nullos.launcher.core.domain.model.ComponentKey
 import com.nullos.launcher.core.domain.model.ControlCenterState
+import com.nullos.launcher.core.domain.model.ControlInlineNotice
 import com.nullos.launcher.core.domain.model.GitHubContributions
 import com.nullos.launcher.core.domain.model.InlineNotification
 import com.nullos.launcher.core.domain.model.MediaState
+import com.nullos.launcher.core.domain.model.MusicApp
 import com.nullos.launcher.core.domain.model.NullPreferences
 import com.nullos.launcher.core.domain.model.PermissionState
 import com.nullos.launcher.core.domain.model.WeatherSnapshot
@@ -26,6 +28,7 @@ import com.nullos.launcher.core.system.apps.AppCatalogRepository
 import com.nullos.launcher.core.system.apps.LauncherAppsBridge
 import com.nullos.launcher.core.system.browser.BrowserResolver
 import com.nullos.launcher.core.system.browser.WebPreviewRepository
+import com.nullos.launcher.core.system.controls.BluetoothTapOutcome
 import com.nullos.launcher.core.system.controls.SystemControlBridge
 import com.nullos.launcher.core.system.github.GitHubContributionsRepository
 import com.nullos.launcher.core.system.media.MediaSessionBridge
@@ -104,6 +107,7 @@ class LauncherViewModel @Inject constructor(
     val notifications: StateFlow<List<InlineNotification>> = NotificationStore.notifications
     val notificationSmallIcons: StateFlow<Map<String, ImageBitmap>> = NotificationStore.smallIconsByKey
     val controlState: StateFlow<ControlCenterState> = systemControlBridge.controlState
+    val controlNotice: StateFlow<ControlInlineNotice?> = systemControlBridge.inlineNotice
     val weLifePackage: String = SystemControlBridge.WELIFE_PACKAGE
 
     private val _permissionState = MutableStateFlow(systemControlBridge.getPermissionState())
@@ -111,6 +115,9 @@ class LauncherViewModel @Inject constructor(
 
     private val _browsers = MutableStateFlow<List<BrowserApp>>(emptyList())
     val browsers: StateFlow<List<BrowserApp>> = _browsers.asStateFlow()
+
+    private val _musicApps = MutableStateFlow<List<MusicApp>>(emptyList())
+    val musicApps: StateFlow<List<MusicApp>> = _musicApps.asStateFlow()
 
     private val _routeOverride = MutableStateFlow<LauncherRoute?>(null)
     val routeOverride: StateFlow<LauncherRoute?> = _routeOverride.asStateFlow()
@@ -146,6 +153,7 @@ class LauncherViewModel @Inject constructor(
     fun refreshSystemState() {
         _permissionState.value = systemControlBridge.getPermissionState()
         _browsers.value = browserResolver.getInstalledBrowsers()
+        _musicApps.value = browserResolver.getInstalledMusicApps()
         systemControlBridge.refreshState()
         mediaSessionBridge.refreshActiveSession()
         wallpaperBlurBridge.refreshWallpaper()
@@ -300,6 +308,31 @@ class LauncherViewModel @Inject constructor(
         }
     }
 
+    fun openMusicApp(packageName: String, saveAlways: Boolean) {
+        if (saveAlways) {
+            viewModelScope.launch { preferencesRepository.setDefaultMusicApp(packageName) }
+        }
+        browserResolver.openPackage(packageName)
+    }
+
+    /**
+     * Opens the active media session's app if something is playing, otherwise opens the saved default
+     * music app if set. Returns false when no music app is saved yet so UI shows the picker sheet.
+     */
+    fun openActiveOrDefaultMusicApp(): Boolean {
+        val activePkg = mediaState.value.packageName
+        if (activePkg.isNotBlank() && (mediaState.value.isPlaying || mediaState.value.title.isNotBlank())) {
+            if (browserResolver.openPackage(activePkg)) return true
+        }
+        val savedPkg = preferences.value?.defaultMusicAppPackage
+        if (!savedPkg.isNullOrBlank()) {
+            if (browserResolver.openPackage(savedPkg)) return true
+        }
+        return false
+    }
+
+    fun clearControlNotice() = systemControlBridge.clearInlineNotice()
+
     fun openNotification(key: String) {
         NotificationStore.open(appContext, key)
     }
@@ -321,7 +354,7 @@ class LauncherViewModel @Inject constructor(
     fun toggleAutoRotate() = systemControlBridge.toggleAutoRotate()
     fun toggleWifi() = systemControlBridge.toggleWifi()
     fun openWifiSettings() = systemControlBridge.openWifiSettings()
-    fun tryToggleBluetoothDirectly(): Boolean = systemControlBridge.tryToggleBluetoothDirectly()
+    fun tryToggleBluetoothDirectly(): BluetoothTapOutcome = systemControlBridge.tryToggleBluetoothDirectly()
     fun onBluetoothEnabledStartScan() {
         systemControlBridge.refreshState()
         systemControlBridge.startBluetoothScan()

@@ -100,9 +100,11 @@ import com.nullos.launcher.core.domain.model.BrowserApp
 import com.nullos.launcher.core.domain.model.ClockStyle
 import com.nullos.launcher.core.domain.model.ComponentKey
 import com.nullos.launcher.core.domain.model.ControlCenterState
+import com.nullos.launcher.core.domain.model.ControlInlineNotice
 import com.nullos.launcher.core.domain.model.GitHubContributions
 import com.nullos.launcher.core.domain.model.InlineNotification
 import com.nullos.launcher.core.domain.model.MediaState
+import com.nullos.launcher.core.domain.model.MusicApp
 import com.nullos.launcher.core.domain.model.NullPreferences
 import com.nullos.launcher.core.domain.model.PermissionState
 import com.nullos.launcher.core.domain.model.WeatherSnapshot
@@ -112,7 +114,7 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
-enum class ActiveSheet { NONE, EDIT_QUOTE, CLOCK_STYLES, BROWSER_PICKER, PERMISSIONS, EDIT_GITHUB }
+enum class ActiveSheet { NONE, EDIT_QUOTE, CLOCK_STYLES, BROWSER_PICKER, MUSIC_APP_PICKER, PERMISSIONS, EDIT_GITHUB }
 
 data class NullHomeUiState(
     val preferences: NullPreferences,
@@ -128,8 +130,10 @@ data class NullHomeUiState(
     val notifications: List<InlineNotification>,
     val notificationSmallIcons: Map<String, ImageBitmap>,
     val controlState: ControlCenterState,
+    val controlNotice: ControlInlineNotice?,
     val permissionState: PermissionState,
     val browsers: List<BrowserApp>,
+    val musicApps: List<MusicApp>,
     val weLifePackage: String,
     val unlockRippleNonce: Int,
     val homeResetNonce: Int,
@@ -159,6 +163,9 @@ data class NullHomeActions(
     val onResetQuote: () -> Unit,
     val onSelectClockStyle: (ClockStyle) -> Unit,
     val onWebSearch: (query: String, browserPkg: String?, saveAlways: Boolean) -> Unit,
+    val onOpenMusicApp: (packageName: String, saveAlways: Boolean) -> Unit,
+    val onOpenActiveOrDefaultMusicApp: () -> Boolean,
+    val onDismissControlNotice: () -> Unit,
     val onOpenNullSettings: () -> Unit,
     val onOpenNotification: (String) -> Unit,
     val onTriggerNotificationAction: (key: String, actionIndex: Int, replyText: String?) -> Unit,
@@ -409,7 +416,18 @@ fun NullHomeScreen(
                     githubContributions = state.githubContributions,
                     onTapClock = actions.onOpenClockApp,
                     onLongPressClock = { activeSheet = ActiveSheet.CLOCK_STYLES },
-                    onToggleMediaPlay = actions.controlActions.onTogglePlayPause,
+                    onToggleMediaPlay = {
+                        val idle = !state.mediaState.isPlaying &&
+                            !state.mediaState.hasActiveSession &&
+                            state.mediaState.title.isBlank()
+                        if (idle) {
+                            if (!actions.onOpenActiveOrDefaultMusicApp()) {
+                                activeSheet = ActiveSheet.MUSIC_APP_PICKER
+                            }
+                        } else {
+                            actions.controlActions.onTogglePlayPause()
+                        }
+                    },
                     onTapGitHub = actions.onOpenGitHubApp,
                     onLongPressGitHub = { activeSheet = ActiveSheet.EDIT_GITHUB },
                 )
@@ -717,6 +735,10 @@ fun NullHomeScreen(
             },
             onShadeChanged = { activeShade = it },
             onOpenPermissions = { activeSheet = ActiveSheet.PERMISSIONS },
+            onRequestMusicPicker = {
+                activeShade = null
+                activeSheet = ActiveSheet.MUSIC_APP_PICKER
+            },
         )
     }
 
@@ -746,6 +768,7 @@ private fun NullHomeOverlaysHost(
     onRequestBrowserPicker: (String) -> Unit,
     onShadeChanged: (ShadeMode?) -> Unit,
     onOpenPermissions: () -> Unit,
+    onRequestMusicPicker: () -> Unit,
 ) {
     AnimatedVisibility(
         visible = showWaveScrubber,
@@ -806,6 +829,7 @@ private fun NullHomeOverlaysHost(
                 notificationSmallIcons = state.notificationSmallIcons,
                 hasNotificationAccess = state.permissionState.hasNotificationAccess,
                 controlState = state.controlState,
+                controlNotice = state.controlNotice,
                 mediaState = state.mediaState,
                 albumArt = state.albumArt,
                 weLifePackage = state.weLifePackage,
@@ -817,7 +841,21 @@ private fun NullHomeOverlaysHost(
                 onDismissNotification = actions.onDismissNotification,
                 onClearAllNotifications = actions.onClearAllNotifications,
                 onOpenPermissions = onOpenPermissions,
-                controlActions = actions.controlActions,
+                onDismissNotice = actions.onDismissControlNotice,
+                onNoticeAction = { notice ->
+                    when {
+                        notice.isDndAction -> actions.onGrantDndAccess()
+                        notice.isShizukuAction -> actions.onGrantShizukuAccess()
+                        else -> onOpenPermissions()
+                    }
+                },
+                controlActions = actions.controlActions.copy(
+                    onTapMusicPlayer = {
+                        if (!actions.onOpenActiveOrDefaultMusicApp()) {
+                            onRequestMusicPicker()
+                        }
+                    },
+                ),
                 onDismissShade = { onShadeChanged(null) },
             )
         }
@@ -878,6 +916,18 @@ private fun NullHomeSheetsHost(
                 onClearPendingWebQuery()
                 onDismissSheet()
             },
+        )
+
+        ActiveSheet.MUSIC_APP_PICKER -> MusicAppPickerBottomSheet(
+            musicApps = state.musicApps,
+            allApps = state.allApps,
+            currentDefaultPkg = state.preferences.defaultMusicAppPackage,
+            getCachedPackageIcon = actions.getCachedPackageIcon,
+            loadPackageIcon = actions.loadPackageIcon,
+            onChoose = { pkg, always ->
+                actions.onOpenMusicApp(pkg, always)
+            },
+            onDismiss = onDismissSheet,
         )
 
         ActiveSheet.PERMISSIONS -> QuietPermissionsBottomSheet(

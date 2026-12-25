@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonChecked
@@ -65,6 +66,7 @@ fun NullSettingsScreen(
     hiddenApps: List<AppEntry>,
     permissionState: PermissionState,
     defaultBrowserLabel: String?,
+    defaultMusicAppLabel: String?,
     onBack: () -> Unit,
     onEditFavorites: () -> Unit,
     onOpenClockStyles: () -> Unit,
@@ -75,6 +77,7 @@ fun NullSettingsScreen(
     onTestUnlockRipple: () -> Unit,
     onToggleImmersiveTopSwipe: (Boolean) -> Unit,
     onOpenBrowserPicker: () -> Unit,
+    onOpenMusicPicker: () -> Unit,
     onReplayWelcome: () -> Unit,
     onOpenPermissions: () -> Unit,
     onUnhideApp: (ComponentKey) -> Unit,
@@ -183,6 +186,13 @@ fun NullSettingsScreen(
             title = "Search Browser",
             subtitle = defaultBrowserLabel ?: "Ask on first search",
             onClick = onOpenBrowserPicker,
+        )
+
+        SettingsRow(
+            icon = Icons.Rounded.MusicNote,
+            title = "Music App",
+            subtitle = defaultMusicAppLabel ?: "Ask on first tap",
+            onClick = onOpenMusicPicker,
         )
 
         SettingsRow(

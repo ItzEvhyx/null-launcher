@@ -35,6 +35,7 @@ class NullPreferencesRepository @Inject constructor(
         val GITHUB_CACHE_TOTAL = intPreferencesKey("github_cache_total")
         val GITHUB_CACHE_STREAK = intPreferencesKey("github_cache_streak")
         val DEFAULT_BROWSER_PKG = stringPreferencesKey("default_browser_pkg")
+        val DEFAULT_MUSIC_APP_PKG = stringPreferencesKey("default_music_app_pkg")
         val UNLOCK_RIPPLE_ENABLED = booleanPreferencesKey("unlock_ripple_enabled")
         val SHOW_GESTURE_TIP = booleanPreferencesKey("show_gesture_tip")
         val IMMERSIVE_TOP_SWIPE = booleanPreferencesKey("immersive_top_swipe")
@@ -49,6 +50,7 @@ class NullPreferencesRepository @Inject constructor(
             use24HourClock = p[Keys.USE_24_HOUR_CLOCK] ?: false,
             githubUsername = p[Keys.GITHUB_USERNAME]?.takeIf { it.isNotBlank() } ?: NullPreferences.DEFAULT_GITHUB_USER,
             defaultBrowserPackage = p[Keys.DEFAULT_BROWSER_PKG]?.takeIf { it.isNotBlank() },
+            defaultMusicAppPackage = p[Keys.DEFAULT_MUSIC_APP_PKG]?.takeIf { it.isNotBlank() },
             unlockRippleEnabled = p[Keys.UNLOCK_RIPPLE_ENABLED] ?: true,
             showGestureTip = p[Keys.SHOW_GESTURE_TIP] ?: false,
             immersiveTopSwipeOverride = p[Keys.IMMERSIVE_TOP_SWIPE] ?: true,
@@ -117,6 +119,13 @@ class NullPreferencesRepository @Inject constructor(
         context.nullPrefsDataStore.edit {
             if (packageName.isNullOrBlank()) it.remove(Keys.DEFAULT_BROWSER_PKG)
             else it[Keys.DEFAULT_BROWSER_PKG] = packageName
+        }
+    }
+
+    suspend fun setDefaultMusicApp(packageName: String?) {
+        context.nullPrefsDataStore.edit {
+            if (packageName.isNullOrBlank()) it.remove(Keys.DEFAULT_MUSIC_APP_PKG)
+            else it[Keys.DEFAULT_MUSIC_APP_PKG] = packageName
         }
     }
 

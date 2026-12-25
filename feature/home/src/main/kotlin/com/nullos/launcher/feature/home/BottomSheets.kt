@@ -8,9 +8,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -48,8 +51,11 @@ import com.nullos.launcher.core.designsystem.component.NullSecondaryPillButton
 import com.nullos.launcher.core.designsystem.component.NullSheetHeaderRow
 import com.nullos.launcher.core.designsystem.theme.NullColors
 import com.nullos.launcher.core.designsystem.theme.NullFonts
+import com.nullos.launcher.core.domain.model.AppEntry
 import com.nullos.launcher.core.domain.model.BrowserApp
 import com.nullos.launcher.core.domain.model.ClockStyle
+import com.nullos.launcher.core.domain.model.ComponentKey
+import com.nullos.launcher.core.domain.model.MusicApp
 import com.nullos.launcher.core.domain.model.NullPreferences
 import com.nullos.launcher.core.domain.model.PermissionState
 import com.nullos.launcher.core.domain.model.WeatherSnapshot
@@ -362,6 +368,157 @@ fun BrowserPickerBottomSheet(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Rounded.Check, contentDescription = null, tint = NullColors.PureBlack, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            NullSecondaryPillButton(
+                text = "Just once",
+                onClick = {
+                    selectedPkg?.let { onChoose(it, false) }
+                    onDismiss()
+                },
+                modifier = Modifier.weight(1f),
+            )
+            NullPrimaryPillButton(
+                text = "Always",
+                enabled = selectedPkg != null,
+                onClick = {
+                    selectedPkg?.let { onChoose(it, true) }
+                    onDismiss()
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+fun MusicAppPickerBottomSheet(
+    musicApps: List<MusicApp>,
+    allApps: List<AppEntry>,
+    currentDefaultPkg: String?,
+    getCachedPackageIcon: (String) -> ImageBitmap?,
+    loadPackageIcon: suspend (String) -> ImageBitmap?,
+    onChoose: (packageName: String, always: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var showAllApps by remember { mutableStateOf(musicApps.isEmpty()) }
+    val displayList = remember(musicApps, allApps, showAllApps) {
+        if (!showAllApps && musicApps.isNotEmpty()) {
+            musicApps
+        } else {
+            val seen = LinkedHashSet<String>()
+            buildList {
+                musicApps.forEach {
+                    if (seen.add(it.packageName)) add(it)
+                }
+                allApps
+                    .distinctBy { it.key.packageName }
+                    .sortedBy { it.displayLabel.lowercase() }
+                    .forEach { entry ->
+                        if (seen.add(entry.key.packageName)) {
+                            add(MusicApp(packageName = entry.key.packageName, label = entry.displayLabel))
+                        }
+                    }
+            }
+        }
+    }
+
+    var selectedPkg by remember(displayList, currentDefaultPkg) {
+        mutableStateOf(currentDefaultPkg ?: displayList.firstOrNull()?.packageName)
+    }
+
+    NullBottomCardSheet(onDismiss = onDismiss) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Open Music With",
+                color = NullColors.PureWhite,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (musicApps.isNotEmpty()) {
+                Text(
+                    text = if (showAllApps) "Music apps" else "All apps",
+                    color = NullColors.InkSecondary,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 12.5.sp,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { showAllApps = !showAllApps }
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+
+        if (displayList.isEmpty()) {
+            Text(text = "No music apps detected.", color = NullColors.InkSecondary, fontSize = 13.sp)
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 300.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(displayList, key = { it.packageName }) { app ->
+                    val isSel = app.packageName == selectedPkg
+                    var bmp by remember(app.packageName) { mutableStateOf(getCachedPackageIcon(app.packageName)) }
+                    if (bmp == null) {
+                        LaunchedEffect(app.packageName) { bmp = loadPackageIcon(app.packageName) }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = if (isSel) 0.11f else 0.04f))
+                            .border(
+                                width = if (isSel) 1.5.dp else 1.dp,
+                                color = Color.White.copy(alpha = if (isSel) 0.55f else 0.10f),
+                                shape = RoundedCornerShape(14.dp),
+                            )
+                            .clickable { selectedPkg = app.packageName }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            MonochromeCircleAppIcon(bitmap = bmp, fallbackLetter = app.label, size = 30.dp)
+                            Text(
+                                text = app.label,
+                                color = if (isSel) NullColors.PureWhite else NullColors.InkSecondary,
+                                fontWeight = if (isSel) FontWeight.SemiBold else FontWeight.Medium,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (isSel) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(NullColors.PureWhite),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = NullColors.PureBlack, modifier = Modifier.size(14.dp))
+                            }
                         }
                     }
                 }
