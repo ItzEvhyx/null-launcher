@@ -169,6 +169,8 @@ data class NullHomeActions(
     val onGrantLocation: () -> Unit,
     val onGrantWriteSettings: () -> Unit,
     val onGrantWallpaperBlur: () -> Unit,
+    val onGrantDndAccess: () -> Unit,
+    val onGrantShizukuAccess: () -> Unit,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -884,6 +886,8 @@ private fun NullHomeSheetsHost(
             onGrantLocation = actions.onGrantLocation,
             onGrantWriteSettings = actions.onGrantWriteSettings,
             onGrantWallpaperBlur = actions.onGrantWallpaperBlur,
+            onGrantDndAccess = actions.onGrantDndAccess,
+            onGrantShizukuAccess = actions.onGrantShizukuAccess,
             onDismiss = onDismissSheet,
         )
 

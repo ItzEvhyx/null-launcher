@@ -2,6 +2,7 @@ package com.nullos.launcher.feature.home
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
@@ -66,6 +67,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AirplanemodeActive
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -79,8 +81,6 @@ import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.ScreenLockRotation
-import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.SkipNext
@@ -197,27 +197,40 @@ enum class ShadeMode { NOTIFICATIONS, CONTROL_CENTER }
 
 data class ControlCenterActions(
     val onSetBrightness: (Float) -> Unit,
+    val onToggleAutoBrightness: () -> Unit,
     val onSetVolume: (Float) -> Unit,
     val onToggleFlashlight: () -> Unit,
     val onToggleDnd: () -> Unit,
     val onToggleSound: () -> Unit,
+    val onHoldSound: () -> Unit,
     val onToggleFocus: () -> Unit,
+    val onHoldFocus: () -> Unit,
     val onToggleAutoRotate: () -> Unit,
-    val onOpenWifi: () -> Unit,
-    val onOpenBluetooth: () -> Unit,
-    val onOpenMobileDataPanel: () -> Unit,
-    val onOpenMobileDataMoreSettings: () -> Unit,
+    val onHoldAutoRotate: () -> Unit,
+    val onToggleWifi: () -> Unit,
+    val onHoldWifi: () -> Unit,
+    val onToggleBluetooth: () -> Unit,
+    val onHoldBluetooth: () -> Unit,
+    val onToggleMobileData: () -> Boolean,
+    val onHoldMobileData: () -> Unit,
     val onRequestPhoneStatePermission: () -> Unit,
-    val onOpenBatterySaver: () -> Unit,
-    val onOpenAirplaneMode: () -> Unit,
-    val onOpenHotspot: () -> Unit,
-    val onOpenScreenRecorder: () -> Unit,
+    val onToggleBatterySaver: () -> Unit,
+    val onHoldBatterySaver: () -> Unit,
+    val onToggleAirplaneMode: () -> Unit,
+    val onHoldAirplaneMode: () -> Unit,
+    val onToggleHotspot: () -> Unit,
+    val onHoldHotspot: () -> Unit,
+    val onToggleScreenRecorder: () -> Unit,
+    val onHoldScreenRecorder: () -> Unit,
     val onOpenQrScanner: () -> Unit,
+    val onHoldQrScanner: () -> Unit,
     val onOpenCast: () -> Unit,
-    val onOpenLocation: () -> Unit,
+    val onToggleLocation: () -> Unit,
+    val onHoldLocation: () -> Unit,
     val onOpenNullSettings: () -> Unit,
     val onOpenSystemSettings: () -> Unit,
     val onOpenWeLife: () -> Unit,
+    val onHoldWeLife: () -> Unit,
     val onTogglePlayPause: () -> Unit,
     val onSkipPrev: () -> Unit,
     val onSkipNext: () -> Unit,
@@ -438,21 +451,21 @@ fun SystemShadeOverlay(
             MobileDataPopupModal(
                 state = controlState,
                 onToggleMobileData = {
-                    showMobileDataPopup = false
-                    controlActions.onOpenMobileDataPanel()
+                    val toggledDirectly = controlActions.onToggleMobileData()
+                    if (!toggledDirectly) showMobileDataPopup = false
                 },
                 onSelectSim = {
                     if (!controlState.hasPhoneStatePermission) {
                         controlActions.onRequestPhoneStatePermission()
                     } else {
-                        showMobileDataPopup = false
-                        controlActions.onOpenMobileDataPanel()
+                        val toggledDirectly = controlActions.onToggleMobileData()
+                        if (!toggledDirectly) showMobileDataPopup = false
                     }
                 },
                 onMoreSettings = {
                     showMobileDataPopup = false
                     onDismissShade()
-                    controlActions.onOpenMobileDataMoreSettings()
+                    controlActions.onHoldMobileData()
                 },
                 onDismiss = { showMobileDataPopup = false },
             )
@@ -932,8 +945,9 @@ private fun UpgradedControlCenterContent(
         ) {
             StandaloneVerticalLiquidSlider(
                 fraction = state.brightnessFraction,
-                icon = Icons.Rounded.WbSunny,
+                icon = if (state.autoBrightnessEnabled) Icons.Rounded.BrightnessAuto else Icons.Rounded.WbSunny,
                 onValueChange = actions.onSetBrightness,
+                onLongPress = actions.onToggleAutoBrightness,
                 height = 162.dp,
                 modifier = Modifier.weight(1f),
             )
@@ -941,6 +955,10 @@ private fun UpgradedControlCenterContent(
                 fraction = state.volumeFraction,
                 icon = Icons.Rounded.MusicNote,
                 onValueChange = actions.onSetVolume,
+                onLongPress = {
+                    onDismissShade()
+                    actions.onHoldSound()
+                },
                 height = 162.dp,
                 modifier = Modifier.weight(1f),
             )
@@ -956,14 +974,22 @@ private fun UpgradedControlCenterContent(
                     MatteCircleToggle(
                         icon = Icons.Rounded.Wifi,
                         active = state.wifiEnabled,
-                        onClick = actions.onOpenWifi,
+                        onClick = actions.onToggleWifi,
+                        onLongClick = {
+                            onDismissShade()
+                            actions.onHoldWifi()
+                        },
                         height = 76.dp,
                         modifier = Modifier.weight(1f),
                     )
                     MatteCircleToggle(
                         icon = Icons.Rounded.Bluetooth,
                         active = state.bluetoothEnabled,
-                        onClick = actions.onOpenBluetooth,
+                        onClick = actions.onToggleBluetooth,
+                        onLongClick = {
+                            onDismissShade()
+                            actions.onHoldBluetooth()
+                        },
                         height = 76.dp,
                         modifier = Modifier.weight(1f),
                     )
@@ -976,6 +1002,10 @@ private fun UpgradedControlCenterContent(
                         painter = painterResource(id = R.drawable.ic_cc_mobile_data),
                         active = state.mobileDataEnabled,
                         onClick = onShowMobileDataPopup,
+                        onLongClick = {
+                            onDismissShade()
+                            actions.onHoldMobileData()
+                        },
                         height = 76.dp,
                         iconSize = 23.dp,
                         modifier = Modifier.weight(1f),
@@ -991,7 +1021,7 @@ private fun UpgradedControlCenterContent(
             }
         }
 
-        // Row 2: Mobile Data Usage Preview Pill (LEFT) + Focus Pill (RIGHT) — both with tactile bounce + shake feedback!
+        // Row 2: Mobile Data Usage Preview Pill (LEFT) + Focus Pill (RIGHT) — Tap toggles, Hold opens Settings!
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -999,10 +1029,14 @@ private fun UpgradedControlCenterContent(
             AnimatedTactilePill(
                 active = false,
                 onClick = onShowMobileDataPopup,
+                onLongClick = {
+                    onDismissShade()
+                    actions.onHoldMobileData()
+                },
                 height = 60.dp,
                 horizontalPadding = 12.dp,
                 modifier = Modifier.weight(1f),
-            ) { iconScale, iconRot ->
+            ) { iconScale, iconRot, _ ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1052,10 +1086,14 @@ private fun UpgradedControlCenterContent(
             AnimatedTactilePill(
                 active = state.focusModeEnabled,
                 onClick = actions.onToggleFocus,
+                onLongClick = {
+                    onDismissShade()
+                    actions.onHoldFocus()
+                },
                 height = 60.dp,
                 horizontalPadding = 16.dp,
                 modifier = Modifier.weight(1f),
-            ) { iconScale, iconRot ->
+            ) { iconScale, iconRot, contentTint ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1063,7 +1101,7 @@ private fun UpgradedControlCenterContent(
                     Icon(
                         imageVector = Icons.Rounded.NightsStay,
                         contentDescription = "Focus",
-                        tint = if (state.focusModeEnabled) NullColors.PureBlack else NullColors.PureWhite,
+                        tint = contentTint,
                         modifier = Modifier
                             .size(19.dp)
                             .graphicsLayer {
@@ -1074,7 +1112,7 @@ private fun UpgradedControlCenterContent(
                     )
                     Text(
                         text = "Focus",
-                        color = if (state.focusModeEnabled) NullColors.PureBlack else NullColors.PureWhite,
+                        color = contentTint,
                         fontWeight = FontWeight.Medium,
                         fontSize = 14.sp,
                         maxLines = 1,
@@ -1083,7 +1121,7 @@ private fun UpgradedControlCenterContent(
             }
         }
 
-        // Row 3: Battery Saver (custom icon, next to Volume!) · Sound/Mute · Auto-Rotate · Airplane Mode
+        // Row 3: Battery Saver · Sound/Mute · Auto-Rotate (custom tilted-phone icon!) · Airplane Mode
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1091,7 +1129,11 @@ private fun UpgradedControlCenterContent(
             MatteCirclePainterToggle(
                 painter = painterResource(id = R.drawable.ic_cc_battery_saver),
                 active = state.batterySaverEnabled,
-                onClick = actions.onOpenBatterySaver,
+                onClick = actions.onToggleBatterySaver,
+                onLongClick = {
+                    onDismissShade()
+                    actions.onHoldBatterySaver()
+                },
                 height = 64.dp,
                 iconSize = 24.dp,
                 modifier = Modifier.weight(1f),
@@ -1100,29 +1142,41 @@ private fun UpgradedControlCenterContent(
                 icon = if (state.soundOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
                 active = state.soundOn,
                 onClick = actions.onToggleSound,
+                onLongClick = {
+                    onDismissShade()
+                    actions.onHoldSound()
+                },
                 height = 64.dp,
                 iconSize = 23.dp,
                 modifier = Modifier.weight(1f),
             )
-            MatteCircleToggle(
-                icon = if (state.autoRotateEnabled) Icons.Rounded.ScreenRotation else Icons.Rounded.ScreenLockRotation,
+            MatteCirclePainterToggle(
+                painter = painterResource(id = R.drawable.ic_cc_auto_rotate),
                 active = state.autoRotateEnabled,
                 onClick = actions.onToggleAutoRotate,
+                onLongClick = {
+                    onDismissShade()
+                    actions.onHoldAutoRotate()
+                },
                 height = 64.dp,
-                iconSize = 22.dp,
+                iconSize = 24.dp,
                 modifier = Modifier.weight(1f),
             )
             MatteCircleToggle(
                 icon = Icons.Rounded.AirplanemodeActive,
                 active = state.airplaneModeEnabled,
-                onClick = actions.onOpenAirplaneMode,
+                onClick = actions.onToggleAirplaneMode,
+                onLongClick = {
+                    onDismissShade()
+                    actions.onHoldAirplaneMode()
+                },
                 height = 64.dp,
                 iconSize = 23.dp,
                 modifier = Modifier.weight(1f),
             )
         }
 
-        // Row 4: Hotspot (custom icon) · Screen Record · QR Scanner · Location (custom icon)
+        // Row 4: Hotspot · Screen Record (built-in native recorder!) · QR Scanner · Location
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1130,17 +1184,26 @@ private fun UpgradedControlCenterContent(
             MatteCirclePainterToggle(
                 painter = painterResource(id = R.drawable.ic_cc_hotspot),
                 active = state.hotspotEnabled,
-                onClick = actions.onOpenHotspot,
+                onClick = actions.onToggleHotspot,
+                onLongClick = {
+                    onDismissShade()
+                    actions.onHoldHotspot()
+                },
                 height = 64.dp,
                 iconSize = 23.dp,
                 modifier = Modifier.weight(1f),
             )
             MatteCircleToggle(
                 icon = Icons.Rounded.Videocam,
-                active = false,
+                active = state.screenRecording,
+                showPulseDot = state.screenRecording,
                 onClick = {
+                    if (!state.screenRecording) onDismissShade()
+                    actions.onToggleScreenRecorder()
+                },
+                onLongClick = {
                     onDismissShade()
-                    actions.onOpenScreenRecorder()
+                    actions.onHoldScreenRecorder()
                 },
                 height = 64.dp,
                 iconSize = 23.dp,
@@ -1153,6 +1216,10 @@ private fun UpgradedControlCenterContent(
                     onDismissShade()
                     actions.onOpenQrScanner()
                 },
+                onLongClick = {
+                    onDismissShade()
+                    actions.onHoldQrScanner()
+                },
                 height = 64.dp,
                 iconSize = 22.dp,
                 modifier = Modifier.weight(1f),
@@ -1160,14 +1227,18 @@ private fun UpgradedControlCenterContent(
             MatteCirclePainterToggle(
                 painter = painterResource(id = R.drawable.ic_cc_location),
                 active = state.locationEnabled,
-                onClick = actions.onOpenLocation,
+                onClick = actions.onToggleLocation,
+                onLongClick = {
+                    onDismissShade()
+                    actions.onHoldLocation()
+                },
                 height = 64.dp,
                 iconSize = 23.dp,
                 modifier = Modifier.weight(1f),
             )
         }
 
-        // Row 5 (Exact Equal Width!): Cast + Settings (left half = 2 buttons) | WeLife Pill (right half = exact 2-button width!)
+        // Row 5 (Exact Equal Width!): Cast + Phone Settings (tap -> System Settings, hold -> Null Settings) | 2-Wide WeLife Pill
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1179,7 +1250,14 @@ private fun UpgradedControlCenterContent(
                 MatteCircleToggle(
                     icon = Icons.Rounded.Cast,
                     active = false,
-                    onClick = actions.onOpenCast,
+                    onClick = {
+                        onDismissShade()
+                        actions.onOpenCast()
+                    },
+                    onLongClick = {
+                        onDismissShade()
+                        actions.onOpenCast()
+                    },
                     height = 64.dp,
                     iconSize = 22.dp,
                     modifier = Modifier.weight(1f),
@@ -1189,12 +1267,11 @@ private fun UpgradedControlCenterContent(
                     active = false,
                     onClick = {
                         onDismissShade()
-                        actions.onOpenNullSettings()
+                        actions.onOpenSystemSettings()
                     },
                     onLongClick = {
-                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         onDismissShade()
-                        actions.onOpenSystemSettings()
+                        actions.onOpenNullSettings()
                     },
                     height = 64.dp,
                     iconSize = 22.dp,
@@ -1213,10 +1290,14 @@ private fun UpgradedControlCenterContent(
                     onDismissShade()
                     actions.onOpenWeLife()
                 },
+                onLongClick = {
+                    onDismissShade()
+                    actions.onHoldWeLife()
+                },
                 height = 64.dp,
                 horizontalPadding = 14.dp,
                 modifier = Modifier.weight(1f),
-            ) { iconScale, iconRot ->
+            ) { iconScale, iconRot, _ ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1593,6 +1674,7 @@ private fun StandaloneVerticalLiquidSlider(
     fraction: Float,
     icon: ImageVector,
     onValueChange: (Float) -> Unit,
+    onLongPress: (() -> Unit)? = null,
     height: Dp = 176.dp,
     modifier: Modifier = Modifier,
 ) {
@@ -1607,12 +1689,20 @@ private fun StandaloneVerticalLiquidSlider(
             .background(Color(0xA6101010))
             .border(1.dp, GlassBorderBrush, RoundedCornerShape(NullRadii.controlSlider))
             .onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val next = (1f - (offset.y / heightPx)).coerceIn(0.04f, 1f)
-                    onValueChange(next)
-                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                }
+            .pointerInput(onLongPress) {
+                detectTapGestures(
+                    onTap = { offset ->
+                        val next = (1f - (offset.y / heightPx)).coerceIn(0.04f, 1f)
+                        onValueChange(next)
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    },
+                    onLongPress = onLongPress?.let { handler ->
+                        {
+                            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            handler()
+                        }
+                    },
+                )
             }
             .pointerInput(Unit) {
                 detectVerticalDragGestures { change, _ ->
@@ -1647,6 +1737,7 @@ private fun MatteCircleToggle(
     active: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null,
+    showPulseDot: Boolean = false,
     height: Dp = 76.dp,
     iconSize: Dp = 23.dp,
     modifier: Modifier = Modifier,
@@ -1655,13 +1746,14 @@ private fun MatteCircleToggle(
         active = active,
         onClick = onClick,
         onLongClick = onLongClick,
+        showPulseDot = showPulseDot,
         height = height,
         modifier = modifier,
-    ) { iconScale, iconRot ->
+    ) { iconScale, iconRot, contentTint ->
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (active) NullColors.PureBlack else NullColors.PureWhite,
+            tint = contentTint,
             modifier = Modifier
                 .size(iconSize)
                 .graphicsLayer {
@@ -1678,6 +1770,7 @@ private fun MatteCirclePainterToggle(
     painter: Painter,
     active: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     height: Dp = 76.dp,
     iconSize: Dp = 23.dp,
     modifier: Modifier = Modifier,
@@ -1685,14 +1778,15 @@ private fun MatteCirclePainterToggle(
     TactileCircleContainer(
         active = active,
         onClick = onClick,
-        onLongClick = null,
+        onLongClick = onLongClick,
+        showPulseDot = false,
         height = height,
         modifier = modifier,
-    ) { iconScale, iconRot ->
+    ) { iconScale, iconRot, contentTint ->
         Icon(
             painter = painter,
             contentDescription = null,
-            tint = if (active) NullColors.PureBlack else NullColors.PureWhite,
+            tint = contentTint,
             modifier = Modifier
                 .size(iconSize)
                 .graphicsLayer {
@@ -1710,9 +1804,10 @@ private fun TactileCircleContainer(
     active: Boolean,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
+    showPulseDot: Boolean,
     height: Dp,
     modifier: Modifier = Modifier,
-    content: @Composable (iconScale: Float, iconRotation: Float) -> Unit,
+    content: @Composable (iconScale: Float, iconRotation: Float, contentTint: Color) -> Unit,
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -1722,6 +1817,16 @@ private fun TactileCircleContainer(
         targetValue = if (isPressed) 0.91f else 1f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = 750f),
         label = "tilePressScale",
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (active) NullColors.PureWhite else GlassCardBg,
+        animationSpec = tween(180),
+        label = "tileBgColor",
+    )
+    val contentTint by animateColorAsState(
+        targetValue = if (active) NullColors.PureBlack else NullColors.PureWhite,
+        animationSpec = tween(180),
+        label = "tileTintColor",
     )
     val iconBounce = remember { Animatable(1f) }
     val iconWiggle = remember { Animatable(0f) }
@@ -1751,28 +1856,53 @@ private fun TactileCircleContainer(
                 scaleY = tileScale
             }
             .clip(CircleShape)
-            .background(if (active) NullColors.PureWhite else GlassCardBg)
+            .background(bgColor)
             .border(1.dp, GlassBorderBrush, CircleShape)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = ::triggerFeedbackAndClick,
-                onLongClick = onLongClick,
+                onLongClick = onLongClick?.let { handler ->
+                    {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        handler()
+                    }
+                },
             ),
         contentAlignment = Alignment.Center,
     ) {
-        content(iconBounce.value, iconWiggle.value)
+        content(iconBounce.value, iconWiggle.value, contentTint)
+        if (showPulseDot) {
+            val pulse = rememberInfiniteTransition(label = "recPulse")
+            val dotAlpha by pulse.animateFloat(
+                initialValue = 0.35f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+                label = "recDotAlpha",
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 11.dp, end = 13.dp)
+                    .size(7.dp)
+                    .graphicsLayer { alpha = dotAlpha }
+                    .clip(CircleShape)
+                    .background(Color(0xFF141414)),
+            )
+        }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AnimatedTactilePill(
     active: Boolean,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     height: Dp,
     horizontalPadding: Dp,
     modifier: Modifier = Modifier,
-    content: @Composable (iconScale: Float, iconRotation: Float) -> Unit,
+    content: @Composable (iconScale: Float, iconRotation: Float, contentTint: Color) -> Unit,
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -1782,6 +1912,16 @@ private fun AnimatedTactilePill(
         targetValue = if (isPressed) 0.94f else 1f,
         animationSpec = spring(dampingRatio = 0.65f, stiffness = 750f),
         label = "pillPressScale",
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (active) NullColors.PureWhite else GlassCardBg,
+        animationSpec = tween(180),
+        label = "pillBgColor",
+    )
+    val contentTint by animateColorAsState(
+        targetValue = if (active) NullColors.PureBlack else NullColors.PureWhite,
+        animationSpec = tween(180),
+        label = "pillTintColor",
     )
     val iconBounce = remember { Animatable(1f) }
     val iconWiggle = remember { Animatable(0f) }
@@ -1794,9 +1934,9 @@ private fun AnimatedTactilePill(
                 scaleY = tileScale
             }
             .clip(CircleShape)
-            .background(if (active) NullColors.PureWhite else GlassCardBg)
+            .background(bgColor)
             .border(1.dp, GlassBorderBrush, CircleShape)
-            .clickable(
+            .combinedClickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = {
@@ -1814,10 +1954,16 @@ private fun AnimatedTactilePill(
                     }
                     onClick()
                 },
+                onLongClick = onLongClick?.let { handler ->
+                    {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        handler()
+                    }
+                },
             )
             .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.CenterStart,
     ) {
-        content(iconBounce.value, iconWiggle.value)
+        content(iconBounce.value, iconWiggle.value, contentTint)
     }
 }

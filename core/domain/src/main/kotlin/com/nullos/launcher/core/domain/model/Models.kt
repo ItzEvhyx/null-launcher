@@ -132,6 +132,7 @@ data class SimCardInfo(
 
 data class ControlCenterState(
     val brightnessFraction: Float = 0.74f,
+    val autoBrightnessEnabled: Boolean = false,
     val volumeFraction: Float = 0.58f,
     val wifiEnabled: Boolean = true,
     val bluetoothEnabled: Boolean = false,
@@ -147,6 +148,7 @@ data class ControlCenterState(
     val autoRotateEnabled: Boolean = false,
     val airplaneModeEnabled: Boolean = false,
     val hotspotEnabled: Boolean = false,
+    val screenRecording: Boolean = false,
     val locationEnabled: Boolean = true,
     val darkThemeEnabled: Boolean = true,
     val batteryPercent: Int = 87,
@@ -163,6 +165,9 @@ data class PermissionState(
     val hasLocationPermission: Boolean = false,
     val hasWriteSettings: Boolean = false,
     val hasWallpaperBlurAccess: Boolean = false,
+    val hasDndAccess: Boolean = false,
+    val hasShizukuAccess: Boolean = false,
+    val isShizukuInstalled: Boolean = false,
 )
 
 data class NullPreferences(

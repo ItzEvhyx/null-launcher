@@ -1,14 +1,18 @@
 package com.nullos.launcher
 
 import android.Manifest
+import android.app.Activity
+import android.bluetooth.BluetoothAdapter
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -16,6 +20,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.nullos.launcher.core.system.controls.NullScreenRecordService
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -74,6 +79,46 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) {
         viewModel.refreshSystemState()
+    }
+
+    private val bluetoothEnableLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.onBluetoothEnabledStartScan()
+        } else {
+            viewModel.refreshSystemState()
+        }
+    }
+
+    private val bluetoothPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val connectGranted = grants[Manifest.permission.BLUETOOTH_CONNECT] == true ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        if (connectGranted) {
+            toggleBluetoothDirectlyOrPrompt()
+        } else {
+            viewModel.openBluetoothSettings()
+        }
+    }
+
+    private val screenRecordCaptureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            ContextCompat.startForegroundService(
+                this,
+                NullScreenRecordService.createStartIntent(this, result.resultCode, data),
+            )
+        }
+    }
+
+    private val postNotifForRecordLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        launchScreenRecordCapturePrompt()
     }
 
     private val unlockReceiver = object : BroadcastReceiver() {
@@ -139,8 +184,57 @@ class MainActivity : ComponentActivity() {
             }
             .addOnFailureListener {
                 // Fallback to system Camera if Play Services scanner module is unavailable
-                viewModel.openQrScanner()
+                viewModel.openQrScannerFallback()
             }
+    }
+
+    private fun toggleBluetoothDirectlyOrPrompt() {
+        // 1. Try Shizuku / direct BluetoothAdapter toggle first
+        if (viewModel.tryToggleBluetoothDirectly()) return
+
+        // 2. Request BLUETOOTH_CONNECT + BLUETOOTH_SCAN runtime permissions once so we can enable + scan in-place
+        val hasConnect = ContextCompat.checkSelfPermission(
+            this, Manifest.permission.BLUETOOTH_CONNECT
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasConnect) {
+            bluetoothPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.BLUETOOTH_CONNECT,
+                    Manifest.permission.BLUETOOTH_SCAN,
+                )
+            )
+            return
+        }
+
+        // 3. Lightweight native OS "Turn on Bluetooth?" popup right over Control Center (NOT full Settings!) + starts scanning!
+        runCatching {
+            bluetoothEnableLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        }.onFailure {
+            viewModel.openBluetoothSettings()
+        }
+    }
+
+    private fun toggleNativeScreenRecorder() {
+        if (viewModel.controlState.value.screenRecording) {
+            startService(NullScreenRecordService.createStopIntent(this))
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            postNotifForRecordLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        launchScreenRecordCapturePrompt()
+    }
+
+    private fun launchScreenRecordCapturePrompt() {
+        runCatching {
+            val mpm = getSystemService(MediaProjectionManager::class.java)
+            screenRecordCaptureLauncher.launch(mpm.createScreenCaptureIntent())
+        }.onFailure {
+            viewModel.openScreenRecorderSettings()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -194,6 +288,8 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     onOpenQrScanner = ::launchBuiltInQrScanner,
+                    onToggleBluetooth = ::toggleBluetoothDirectlyOrPrompt,
+                    onToggleScreenRecorder = ::toggleNativeScreenRecorder,
                     onImmersiveStatusBarChanged = ::applyImmersiveStatusBar,
                     onOverlayBlurChanged = ::applyWallpaperBlur,
                 )
@@ -225,6 +321,8 @@ private fun NullLauncherRoot(
     onRequestLocationPermission: () -> Unit,
     onRequestPhoneStatePermission: () -> Unit,
     onOpenQrScanner: () -> Unit,
+    onToggleBluetooth: () -> Unit,
+    onToggleScreenRecorder: () -> Unit,
     onImmersiveStatusBarChanged: (Boolean) -> Unit,
     onOverlayBlurChanged: (Boolean) -> Unit,
 ) {
@@ -403,27 +501,40 @@ private fun NullLauncherRoot(
                         onClearAllNotifications = viewModel::clearAllNotifications,
                         controlActions = ControlCenterActions(
                             onSetBrightness = viewModel::setBrightness,
+                            onToggleAutoBrightness = viewModel::toggleAutoBrightness,
                             onSetVolume = viewModel::setVolume,
                             onToggleFlashlight = viewModel::toggleFlashlight,
                             onToggleDnd = viewModel::toggleDnd,
                             onToggleSound = viewModel::toggleSound,
+                            onHoldSound = viewModel::openSoundSettings,
                             onToggleFocus = viewModel::toggleFocus,
+                            onHoldFocus = viewModel::openFocusSettings,
                             onToggleAutoRotate = viewModel::toggleAutoRotate,
-                            onOpenWifi = viewModel::openWifi,
-                            onOpenBluetooth = viewModel::openBluetooth,
-                            onOpenMobileDataPanel = viewModel::openMobileDataPanel,
-                            onOpenMobileDataMoreSettings = viewModel::openMobileDataMoreSettings,
+                            onHoldAutoRotate = viewModel::openDisplaySettings,
+                            onToggleWifi = viewModel::toggleWifi,
+                            onHoldWifi = viewModel::openWifiSettings,
+                            onToggleBluetooth = onToggleBluetooth,
+                            onHoldBluetooth = viewModel::openBluetoothSettings,
+                            onToggleMobileData = viewModel::toggleMobileData,
+                            onHoldMobileData = viewModel::openMobileDataMoreSettings,
                             onRequestPhoneStatePermission = onRequestPhoneStatePermission,
-                            onOpenBatterySaver = viewModel::openBatterySaver,
-                            onOpenAirplaneMode = viewModel::openAirplaneMode,
-                            onOpenHotspot = viewModel::openHotspot,
-                            onOpenScreenRecorder = viewModel::openScreenRecorder,
+                            onToggleBatterySaver = viewModel::toggleBatterySaver,
+                            onHoldBatterySaver = viewModel::openBatterySaverSettings,
+                            onToggleAirplaneMode = viewModel::toggleAirplaneMode,
+                            onHoldAirplaneMode = viewModel::openAirplaneModeSettings,
+                            onToggleHotspot = viewModel::toggleHotspot,
+                            onHoldHotspot = viewModel::openHotspotSettings,
+                            onToggleScreenRecorder = onToggleScreenRecorder,
+                            onHoldScreenRecorder = viewModel::openScreenRecorderSettings,
                             onOpenQrScanner = onOpenQrScanner,
-                            onOpenCast = viewModel::openCast,
-                            onOpenLocation = viewModel::openLocationSettings,
+                            onHoldQrScanner = viewModel::openCameraApp,
+                            onOpenCast = viewModel::openCastSettings,
+                            onToggleLocation = viewModel::toggleLocation,
+                            onHoldLocation = viewModel::openLocationSettings,
                             onOpenNullSettings = viewModel::openSettings,
                             onOpenSystemSettings = viewModel::openSystemSettings,
                             onOpenWeLife = viewModel::openWeLifeApp,
+                            onHoldWeLife = viewModel::openWeLifeAppInfo,
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onSkipPrev = viewModel::skipPrev,
                             onSkipNext = viewModel::skipNext,
@@ -432,6 +543,8 @@ private fun NullLauncherRoot(
                         onGrantLocation = onRequestLocationPermission,
                         onGrantWriteSettings = viewModel::openWriteSettingsPermission,
                         onGrantWallpaperBlur = viewModel::openWallpaperBlurPermission,
+                        onGrantDndAccess = viewModel::openDndSettings,
+                        onGrantShizukuAccess = viewModel::requestOrOpenShizuku,
                     ),
                 )
             }

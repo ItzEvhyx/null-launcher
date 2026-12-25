@@ -5,10 +5,13 @@ import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.app.role.RoleManager
 import android.app.usage.NetworkStatsManager
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.database.ContentObserver
@@ -20,6 +23,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.TrafficStats
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
@@ -36,10 +40,15 @@ import com.nullos.launcher.core.domain.model.PermissionState
 import com.nullos.launcher.core.domain.model.SimCardInfo
 import com.nullos.launcher.core.system.notifications.NotificationStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.net.NetworkInterface
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
@@ -49,14 +58,22 @@ import javax.inject.Singleton
 @Singleton
 class SystemControlBridge @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val shizuku: ShizukuControlBridge,
 ) {
     companion object {
         const val WELIFE_PACKAGE = "com.smartlife.nebula"
         const val GITHUB_PACKAGE = "com.github.android"
         private const val DATA_PREFS = "null_daily_mobile_data"
-        private const val KEY_DAY = "day_iso"
-        private const val KEY_BASE_BYTES = "base_mobile_bytes"
+        private const val KEY_DAY = "day_iso_v2"
+        private const val KEY_BASE_BYTES = "base_mobile_bytes_v2"
+        private const val ACTION_WIFI_AP_STATE_CHANGED = "android.net.wifi.WIFI_AP_STATE_CHANGED"
+        private const val ACTION_VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val EXTRA_WIFI_AP_STATE = "wifi_state"
+        private const val WIFI_AP_STATE_ENABLED = 13
     }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val cameraManager = context.getSystemService(CameraManager::class.java)
@@ -65,12 +82,16 @@ class SystemControlBridge @Inject constructor(
     private val powerManager = context.getSystemService(PowerManager::class.java)
     private val roleManager = context.getSystemService(RoleManager::class.java)
     private val connectivityManager = context.getSystemService(ConnectivityManager::class.java)
+    private val wifiManager = context.applicationContext.getSystemService(WifiManager::class.java)
     private val telephonyManager = context.getSystemService(TelephonyManager::class.java)
     private val subscriptionManager = context.getSystemService(SubscriptionManager::class.java)
     private val bluetoothManager = context.getSystemService(BluetoothManager::class.java)
     private val locationManager = context.getSystemService(LocationManager::class.java)
     private val networkStatsManager = context.getSystemService(NetworkStatsManager::class.java)
     private val dataPrefs = context.getSharedPreferences(DATA_PREFS, Context.MODE_PRIVATE)
+
+    @Volatile
+    private var hotspotBroadcastActive: Boolean? = null
 
     private val _controlState = MutableStateFlow(readSnapshot(null))
     val controlState: StateFlow<ControlCenterState> = _controlState.asStateFlow()
@@ -85,8 +106,20 @@ class SystemControlBridge @Inject constructor(
         }
     }
 
-    private val settingsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+    private val settingsObserver = object : ContentObserver(mainHandler) {
         override fun onChange(selfChange: Boolean) {
+            refreshState()
+        }
+    }
+
+    private val systemStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action == ACTION_WIFI_AP_STATE_CHANGED) {
+                val apState = intent.getIntExtra(EXTRA_WIFI_AP_STATE, -1)
+                if (apState != -1) {
+                    hotspotBroadcastActive = (apState == WIFI_AP_STATE_ENABLED)
+                }
+            }
             refreshState()
         }
     }
@@ -101,8 +134,10 @@ class SystemControlBridge @Inject constructor(
         }.getOrNull()
 
         runCatching {
-            cameraManager.registerTorchCallback(torchCallback, Handler(Looper.getMainLooper()))
+            cameraManager.registerTorchCallback(torchCallback, mainHandler)
         }
+
+        // Observe live Settings changes (mobile data, airplane mode, auto-rotate, brightness)
         runCatching {
             val cr = context.contentResolver
             cr.registerContentObserver(Settings.Global.getUriFor("mobile_data"), false, settingsObserver)
@@ -111,11 +146,47 @@ class SystemControlBridge @Inject constructor(
                 cr.registerContentObserver(Settings.Global.getUriFor("mobile_data$i"), false, settingsObserver)
             }
             cr.registerContentObserver(Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON), false, settingsObserver)
+            cr.registerContentObserver(Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION), false, settingsObserver)
+            cr.registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS), false, settingsObserver)
+            cr.registerContentObserver(Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE), false, settingsObserver)
+        }
+
+        // Observe real-time OS hardware state broadcasts so tiles reflect live changes instantaneously
+        runCatching {
+            val filter = IntentFilter().apply {
+                addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+                addAction(ACTION_WIFI_AP_STATE_CHANGED)
+                addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+                addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+                addAction(ACTION_VOLUME_CHANGED)
+                addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+                addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                addAction(LocationManager.MODE_CHANGED_ACTION)
+                addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+            }
+            ContextCompat.registerReceiver(
+                context,
+                systemStateReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
+
+        // Mirror native Screen Recorder foreground service state directly into Control Center
+        scope.launch {
+            ScreenRecordState.isRecording.collect { recording ->
+                _controlState.update { it.copy(screenRecording = recording) }
+            }
         }
     }
 
     fun refreshState() {
         _controlState.value = readSnapshot(_controlState.value)
+    }
+
+    private fun scheduleRefresh(delayMs: Long = 350L) {
+        mainHandler.postDelayed({ refreshState() }, delayMs)
     }
 
     @SuppressLint("MissingPermission")
@@ -125,6 +196,14 @@ class SystemControlBridge @Inject constructor(
         val curBri = runCatching {
             Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 180)
         }.getOrDefault(180)
+        val autoBri = runCatching {
+            Settings.System.getInt(
+                context.contentResolver,
+                Settings.System.SCREEN_BRIGHTNESS_MODE,
+                Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
+            ) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+        }.getOrDefault(false)
+
         val dnd = runCatching {
             notificationManager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
         }.getOrDefault(false)
@@ -132,11 +211,13 @@ class SystemControlBridge @Inject constructor(
         val batPct = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
         val isCharging = runCatching { batteryManager.isCharging }.getOrDefault(false)
 
-        // Real Wi-Fi, Bluetooth, Mobile Data, Airplane, Auto-Rotate, Location, Dark Theme telemetry
-        val activeCaps = runCatching {
+        // Exact Wi-Fi hardware radio state (works even when enabled & scanning, not just when connected!)
+        val wifiEnabled = runCatching {
+            wifiManager?.isWifiEnabled
+        }.getOrNull() ?: runCatching {
             connectivityManager?.getNetworkCapabilities(connectivityManager.activeNetwork)
-        }.getOrNull()
-        val wifiConnected = activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ?: (prev?.wifiEnabled ?: true)
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        }.getOrNull() ?: (prev?.wifiEnabled ?: false)
 
         val btEnabled = runCatching {
             bluetoothManager?.adapter?.isEnabled == true
@@ -155,6 +236,8 @@ class SystemControlBridge @Inject constructor(
         val locationOn = runCatching {
             locationManager?.isLocationEnabled == true
         }.getOrDefault(true)
+
+        val hotspotOn = readHotspotEnabled()
 
         val darkThemeOn = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -197,8 +280,9 @@ class SystemControlBridge @Inject constructor(
 
         return ControlCenterState(
             brightnessFraction = (curBri / 255f).coerceIn(0.05f, 1f),
+            autoBrightnessEnabled = autoBri,
             volumeFraction = (curVol.toFloat() / maxVol.toFloat()).coerceIn(0f, 1f),
-            wifiEnabled = wifiConnected,
+            wifiEnabled = wifiEnabled,
             bluetoothEnabled = btEnabled,
             mobileDataEnabled = mobileDataOn,
             mobileDataUsageLabel = dailyDataLabel,
@@ -208,10 +292,11 @@ class SystemControlBridge @Inject constructor(
             flashlightEnabled = prev?.flashlightEnabled ?: false,
             dndEnabled = dnd,
             soundOn = soundOn,
-            focusModeEnabled = if (notificationManager.isNotificationPolicyAccessGranted) dnd else (prev?.focusModeEnabled ?: dnd),
+            focusModeEnabled = dnd,
             autoRotateEnabled = autoRotateOn,
             airplaneModeEnabled = airplaneOn,
-            hotspotEnabled = prev?.hotspotEnabled ?: false,
+            hotspotEnabled = hotspotOn,
+            screenRecording = ScreenRecordState.isRecording.value,
             locationEnabled = locationOn,
             darkThemeEnabled = darkThemeOn,
             batteryPercent = if (batPct > 0) batPct else 87,
@@ -223,11 +308,24 @@ class SystemControlBridge @Inject constructor(
         )
     }
 
+    private fun readHotspotEnabled(): Boolean {
+        hotspotBroadcastActive?.let { return it }
+        return runCatching {
+            val ifaces = NetworkInterface.getNetworkInterfaces() ?: return false
+            while (ifaces.hasMoreElements()) {
+                val iface = ifaces.nextElement()
+                val name = iface.name.lowercase(Locale.US)
+                if (iface.isUp && (name.startsWith("ap") || name == "wlan1" || name.startsWith("swlan") || name.startsWith("softap"))) {
+                    return true
+                }
+            }
+            false
+        }.getOrDefault(false)
+    }
+
     @SuppressLint("MissingPermission")
     private fun readMobileDataEnabled(): Boolean {
         val cr = context.contentResolver
-        // 1. On Dual-SIM / Mediatek / TECNO devices, "mobile_data" stays 1 even when off;
-        //    the real active SIM toggle lives in "mobile_data<defaultDataSubId>"!
         val dataSubId = runCatching {
             val sub = SubscriptionManager.getDefaultDataSubscriptionId()
             if (sub > 0) sub else Settings.Global.getInt(cr, "multi_sim_data_call", -1)
@@ -238,7 +336,6 @@ class SystemControlBridge @Inject constructor(
             if (perSim == 0 || perSim == 1) return perSim == 1
         }
 
-        // 2. Try TelephonyManager.isDataEnabled if READ_PHONE_STATE is granted
         val hasPhoneState = ContextCompat.checkSelfPermission(
             context, Manifest.permission.READ_PHONE_STATE
         ) == PackageManager.PERMISSION_GRANTED
@@ -247,7 +344,6 @@ class SystemControlBridge @Inject constructor(
             if (tmState != null) return tmState
         }
 
-        // 3. Fallback for single-SIM AOSP devices
         return runCatching {
             Settings.Global.getInt(cr, "mobile_data", 0) == 1
         }.getOrDefault(false)
@@ -296,7 +392,6 @@ class SystemControlBridge @Inject constructor(
             }
         }
 
-        // Zero-permission graceful fallback using TelephonyManager carrier name + modem count
         val primaryCarrier = runCatching {
             telephonyManager?.simOperatorName?.takeIf { it.isNotBlank() }
                 ?: telephonyManager?.networkOperatorName?.takeIf { it.isNotBlank() }
@@ -329,7 +424,6 @@ class SystemControlBridge @Inject constructor(
 
     @SuppressLint("MissingPermission")
     private fun readDailyMobileDataUsage(): String {
-        // 1. Try NetworkStatsManager from local midnight (exact when Usage Access is granted)
         val exactBytes = runCatching {
             val startOfDayMs = LocalDate.now()
                 .atStartOfDay(ZoneId.systemDefault())
@@ -346,27 +440,24 @@ class SystemControlBridge @Inject constructor(
             if (bucket != null) (bucket.rxBytes + bucket.txBytes).coerceAtLeast(0L) else null
         }.getOrNull()
 
-        val bytesToday = if (exactBytes != null && exactBytes > 0L) {
+        val bytesToday = if (exactBytes != null) {
             exactBytes
         } else {
-            // 2. Zero-permission fallback: TrafficStats mobile counters delta from today's baseline
+            // Zero-permission fallback: baseline to current since-boot counter so day 1 starts cleanly at 0.00 MB
             val rx = TrafficStats.getMobileRxBytes().coerceAtLeast(0L)
             val tx = TrafficStats.getMobileTxBytes().coerceAtLeast(0L)
             val totalSinceBoot = rx + tx
             val today = LocalDate.now().toString()
             val savedDay = dataPrefs.getString(KEY_DAY, null)
             val baseBytes = if (savedDay != today) {
-                // First sample today: if mobile data was used since boot, show a realistic delta or start baseline
-                val initBase = if (savedDay == null) 0L else totalSinceBoot
                 dataPrefs.edit()
                     .putString(KEY_DAY, today)
-                    .putLong(KEY_BASE_BYTES, initBase)
+                    .putLong(KEY_BASE_BYTES, totalSinceBoot)
                     .apply()
-                initBase
+                totalSinceBoot
             } else {
-                val stored = dataPrefs.getLong(KEY_BASE_BYTES, 0L)
+                val stored = dataPrefs.getLong(KEY_BASE_BYTES, totalSinceBoot)
                 if (totalSinceBoot < stored) {
-                    // Device rebooted today
                     dataPrefs.edit().putLong(KEY_BASE_BYTES, 0L).apply()
                     0L
                 } else stored
@@ -387,9 +478,15 @@ class SystemControlBridge @Inject constructor(
         }
     }
 
+    private fun hasWriteSecureSettings(): Boolean = ContextCompat.checkSelfPermission(
+        context, Manifest.permission.WRITE_SECURE_SETTINGS
+    ) == PackageManager.PERMISSION_GRANTED
+
+    // --- Direct Sliders & Toggles ---
+
     fun setBrightness(fraction: Float) {
         val clamped = fraction.coerceIn(0.05f, 1f)
-        _controlState.update { it.copy(brightnessFraction = clamped) }
+        _controlState.update { it.copy(brightnessFraction = clamped, autoBrightnessEnabled = false) }
         if (Settings.System.canWrite(context)) {
             runCatching {
                 Settings.System.putInt(
@@ -403,6 +500,23 @@ class SystemControlBridge @Inject constructor(
                     (clamped * 255f).toInt().coerceIn(8, 255),
                 )
             }
+        }
+    }
+
+    fun toggleAutoBrightness() {
+        val next = !_controlState.value.autoBrightnessEnabled
+        if (Settings.System.canWrite(context)) {
+            runCatching {
+                Settings.System.putInt(
+                    context.contentResolver,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    if (next) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+                    else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL,
+                )
+            }
+            _controlState.update { it.copy(autoBrightnessEnabled = next) }
+        } else {
+            openDisplaySettings()
         }
     }
 
@@ -423,6 +537,88 @@ class SystemControlBridge @Inject constructor(
         _controlState.update { it.copy(flashlightEnabled = next) }
     }
 
+    fun toggleWifi() {
+        val next = !_controlState.value.wifiEnabled
+        if (shizuku.tryRunControlAction("wifi", next)) {
+            _controlState.update { it.copy(wifiEnabled = next) }
+            scheduleRefresh(500L)
+            return
+        }
+        // Compact floating Android Wi-Fi sheet directly over Control Center (NOT full Settings app)
+        launchSettingsIntent(Settings.Panel.ACTION_WIFI, Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+    }
+
+    /**
+     * Attempts direct Bluetooth toggle (Shizuku or BluetoothAdapter).
+     * Returns true if handled directly, or false if MainActivity should show the lightweight native
+     * ACTION_REQUEST_ENABLE dialog (without opening Settings) and then trigger Bluetooth scanning!
+     */
+    @SuppressLint("MissingPermission")
+    fun tryToggleBluetoothDirectly(): Boolean {
+        val cur = _controlState.value.bluetoothEnabled
+        val next = !cur
+        if (shizuku.tryRunControlAction("bluetooth", next)) {
+            _controlState.update { it.copy(bluetoothEnabled = next) }
+            if (next) mainHandler.postDelayed({ startBluetoothScan() }, 650L)
+            scheduleRefresh(600L)
+            return true
+        }
+        val adapter = bluetoothManager?.adapter ?: return false
+        val hasConnect = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.BLUETOOTH_CONNECT
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasConnect) return false
+
+        return if (next) {
+            // Try direct enable first; on API 33+ returns false -> MainActivity launches native ACTION_REQUEST_ENABLE popup
+            @Suppress("DEPRECATION")
+            val ok = runCatching { adapter.enable() }.getOrDefault(false)
+            if (ok) {
+                _controlState.update { it.copy(bluetoothEnabled = true) }
+                mainHandler.postDelayed({ startBluetoothScan() }, 650L)
+                scheduleRefresh(600L)
+            }
+            ok
+        } else {
+            @Suppress("DEPRECATION")
+            val ok = runCatching { adapter.disable() }.getOrDefault(false)
+            if (ok) {
+                _controlState.update { it.copy(bluetoothEnabled = false) }
+                scheduleRefresh(600L)
+                true
+            } else {
+                // Android 13+ blocks programmatic BT disable without Shizuku -> open Bluetooth Settings
+                openBluetoothSettings()
+                true
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun startBluetoothScan() {
+        val hasScan = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.BLUETOOTH_SCAN
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasScan) return
+        runCatching {
+            val adapter = bluetoothManager?.adapter ?: return
+            if (adapter.isEnabled && !adapter.isDiscovering) {
+                adapter.startDiscovery()
+            }
+        }
+    }
+
+    fun toggleMobileData(): Boolean {
+        val next = !_controlState.value.mobileDataEnabled
+        if (shizuku.tryRunControlAction("mobile_data", next)) {
+            _controlState.update { it.copy(mobileDataEnabled = next) }
+            scheduleRefresh(500L)
+            return true
+        }
+        launchSettingsIntent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_DATA_ROAMING_SETTINGS)
+        return false
+    }
+
     fun toggleDnd() {
         val next = !_controlState.value.dndEnabled
         if (notificationManager.isNotificationPolicyAccessGranted) {
@@ -441,20 +637,16 @@ class SystemControlBridge @Inject constructor(
     fun toggleSoundMode() {
         val nextSoundOn = !_controlState.value.soundOn
         runCatching {
-            audioManager.ringerMode = if (nextSoundOn) AudioManager.RINGER_MODE_NORMAL else AudioManager.RINGER_MODE_VIBRATE
+            audioManager.ringerMode = if (nextSoundOn) {
+                AudioManager.RINGER_MODE_NORMAL
+            } else {
+                AudioManager.RINGER_MODE_VIBRATE
+            }
         }
         _controlState.update { it.copy(soundOn = nextSoundOn) }
     }
 
-    fun toggleFocusMode() {
-        if (notificationManager.isNotificationPolicyAccessGranted) {
-            toggleDnd()
-        } else {
-            val next = !_controlState.value.focusModeEnabled
-            _controlState.update { it.copy(focusModeEnabled = next) }
-            openDndSettings()
-        }
-    }
+    fun toggleFocusMode() = toggleDnd()
 
     fun toggleAutoRotate() {
         val next = !_controlState.value.autoRotateEnabled
@@ -472,13 +664,78 @@ class SystemControlBridge @Inject constructor(
         }
     }
 
-    fun openWifiPanel() = launchSettingsIntent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_WIFI_SETTINGS)
+    fun toggleBatterySaver() {
+        val next = !_controlState.value.batterySaverEnabled
+        if (shizuku.tryRunControlAction("battery_saver", next)) {
+            _controlState.update { it.copy(batterySaverEnabled = next) }
+            scheduleRefresh(400L)
+            return
+        }
+        if (hasWriteSecureSettings()) {
+            val ok = runCatching {
+                Settings.Global.putInt(context.contentResolver, "low_power", if (next) 1 else 0)
+            }.getOrDefault(false)
+            if (ok) {
+                _controlState.update { it.copy(batterySaverEnabled = next) }
+                scheduleRefresh(400L)
+                return
+            }
+        }
+        openBatterySaverSettings()
+    }
+
+    fun toggleAirplaneMode() {
+        val next = !_controlState.value.airplaneModeEnabled
+        if (shizuku.tryRunControlAction("airplane", next)) {
+            _controlState.update { it.copy(airplaneModeEnabled = next) }
+            scheduleRefresh(500L)
+            return
+        }
+        openAirplaneModeSettings()
+    }
+
+    fun toggleLocation() {
+        val next = !_controlState.value.locationEnabled
+        if (shizuku.tryRunControlAction("location", next)) {
+            _controlState.update { it.copy(locationEnabled = next) }
+            scheduleRefresh(400L)
+            return
+        }
+        if (hasWriteSecureSettings()) {
+            val ok = runCatching {
+                @Suppress("DEPRECATION")
+                Settings.Secure.putInt(
+                    context.contentResolver,
+                    Settings.Secure.LOCATION_MODE,
+                    if (next) Settings.Secure.LOCATION_MODE_HIGH_ACCURACY else Settings.Secure.LOCATION_MODE_OFF,
+                )
+            }.getOrDefault(false)
+            if (ok) {
+                _controlState.update { it.copy(locationEnabled = next) }
+                scheduleRefresh(400L)
+                return
+            }
+        }
+        openLocationSettings()
+    }
+
+    fun toggleHotspot() = openHotspotSettings()
+
+    // --- Hold (Long-Press) & Direct Settings Launchers ---
+
+    fun openWifiSettings() = launchSettingsIntent(Settings.ACTION_WIFI_SETTINGS)
     fun openMobileDataPanel() = launchSettingsIntent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY, Settings.ACTION_DATA_ROAMING_SETTINGS)
     fun openMobileDataMoreSettings() = launchSettingsIntent(Settings.ACTION_DATA_ROAMING_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS)
     fun openBluetoothSettings() = launchSettingsIntent(Settings.ACTION_BLUETOOTH_SETTINGS)
+    fun openSoundSettings() = launchSettingsIntent(Settings.ACTION_SOUND_SETTINGS)
+    fun openFocusSettings() = launchSettingsIntent("android.settings.ZEN_MODE_SETTINGS", Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
     fun openBatterySaverSettings() = launchSettingsIntent(Settings.ACTION_BATTERY_SAVER_SETTINGS, Intent.ACTION_POWER_USAGE_SUMMARY)
     fun openAirplaneModeSettings() = launchSettingsIntent(Settings.ACTION_AIRPLANE_MODE_SETTINGS, Settings.ACTION_WIRELESS_SETTINGS)
-    fun openHotspotSettings() = launchSettingsIntent("android.settings.TETHER_SETTINGS", Settings.ACTION_WIRELESS_SETTINGS)
+    fun openHotspotSettings() {
+        val directWifiTether = Intent("com.android.settings.WIFI_TETHER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(directWifiTether) }.isSuccess) return
+        launchSettingsIntent("android.settings.TETHER_SETTINGS", Settings.ACTION_WIRELESS_SETTINGS)
+    }
     fun openDisplaySettings() = launchSettingsIntent(Settings.ACTION_DISPLAY_SETTINGS)
     fun openCastSettings() = launchSettingsIntent(Settings.ACTION_CAST_SETTINGS)
     fun openLocationSettings() = launchSettingsIntent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
@@ -486,15 +743,7 @@ class SystemControlBridge @Inject constructor(
     fun openNotificationListenerSettings() = launchSettingsIntent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
     fun openDndSettings() = launchSettingsIntent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
 
-    fun openScreenshotTool() {
-        val hiOsScreenshot = Intent("com.transsion.screencapture.action.setting").apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (runCatching { context.startActivity(hiOsScreenshot) }.isSuccess) return
-        launchSettingsIntent(Settings.ACTION_DISPLAY_SETTINGS)
-    }
-
-    fun openScreenRecorder() {
+    fun openScreenRecorderSettings() {
         val hiOsRecorder = Intent().apply {
             component = ComponentName(
                 "com.transsion.screenrecorder",
@@ -511,16 +760,20 @@ class SystemControlBridge @Inject constructor(
         launchSettingsIntent(Settings.ACTION_DISPLAY_SETTINGS)
     }
 
-    fun openQrScanner() {
+    fun openCameraApp() {
+        val cam = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(cam) }
+    }
+
+    fun openQrScannerFallback() {
         val lens = context.packageManager.getLaunchIntentForPackage("com.google.ar.lens")
         if (lens != null) {
             lens.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (runCatching { context.startActivity(lens) }.isSuccess) return
         }
-        val cam = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { context.startActivity(cam) }
+        openCameraApp()
     }
 
     fun openWeLifeApp() {
@@ -529,6 +782,14 @@ class SystemControlBridge @Inject constructor(
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching { context.startActivity(launch) }
         }
+    }
+
+    fun openWeLifeAppInfo() {
+        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:$WELIFE_PACKAGE")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
     }
 
     fun openGitHubApp(username: String) {
@@ -543,7 +804,6 @@ class SystemControlBridge @Inject constructor(
         }
     }
 
-    /** Launches the user's installed system Clock app (TECNO/Pixel/Samsung/Xiaomi/AOSP). */
     fun openClockApp() {
         val alarmIntent = Intent(AlarmClock.ACTION_SHOW_ALARMS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -587,6 +847,8 @@ class SystemControlBridge @Inject constructor(
         }
     }
 
+    fun requestOrOpenShizuku() = shizuku.requestOrOpenShizuku()
+
     fun createDefaultHomeIntent(): Intent {
         return if (roleManager.isRoleAvailable(RoleManager.ROLE_HOME)) {
             roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
@@ -603,12 +865,19 @@ class SystemControlBridge @Inject constructor(
         ) == PackageManager.PERMISSION_GRANTED
         val hasWrite = Settings.System.canWrite(context)
         val hasWallBlur = android.os.Environment.isExternalStorageManager()
+        val hasDnd = runCatching { notificationManager.isNotificationPolicyAccessGranted }.getOrDefault(false)
+        val hasShizuku = shizuku.isAuthorized()
+        val shizukuInstalled = shizuku.isShizukuInstalled()
+        if (hasShizuku) shizuku.ensureBound()
         return PermissionState(
             isDefaultHome = isHome,
             hasNotificationAccess = hasNotif,
             hasLocationPermission = hasLoc,
             hasWriteSettings = hasWrite,
             hasWallpaperBlurAccess = hasWallBlur,
+            hasDndAccess = hasDnd,
+            hasShizukuAccess = hasShizuku,
+            isShizukuInstalled = shizukuInstalled,
         )
     }
 

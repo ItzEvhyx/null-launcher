@@ -19,7 +19,9 @@ import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -398,6 +400,8 @@ fun QuietPermissionsBottomSheet(
     onGrantLocation: () -> Unit,
     onGrantWriteSettings: () -> Unit,
     onGrantWallpaperBlur: () -> Unit,
+    onGrantDndAccess: () -> Unit,
+    onGrantShizukuAccess: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     NullBottomCardSheet(onDismiss = onDismiss) {
@@ -409,6 +413,25 @@ fun QuietPermissionsBottomSheet(
             desc = "Notification shade & live cover art",
             granted = permissionState.hasNotificationAccess,
             onAllow = onGrantNotificationAccess,
+        )
+        PermissionRow(
+            icon = Icons.Rounded.NightsStay,
+            title = "Focus / Do Not Disturb",
+            desc = "Direct 1-tap Focus toggle in Controls",
+            granted = permissionState.hasDndAccess,
+            onAllow = onGrantDndAccess,
+        )
+        PermissionRow(
+            icon = Icons.Rounded.Tune,
+            title = "Direct System Toggles",
+            desc = if (permissionState.isShizukuInstalled) {
+                "Shizuku 1-tap Wi-Fi, Bluetooth, Data & Airplane"
+            } else {
+                "Optional Shizuku integration for 1-tap system radios"
+            },
+            granted = permissionState.hasShizukuAccess,
+            actionLabel = if (permissionState.isShizukuInstalled) "Allow" else "Setup",
+            onAllow = onGrantShizukuAccess,
         )
         PermissionRow(
             icon = Icons.Rounded.BlurOn,
@@ -426,8 +449,8 @@ fun QuietPermissionsBottomSheet(
         )
         PermissionRow(
             icon = Icons.Rounded.Brightness6,
-            title = "Brightness",
-            desc = "Control Center brightness slider",
+            title = "Brightness & Auto-Rotate",
+            desc = "Control Center brightness & rotation toggles",
             granted = permissionState.hasWriteSettings,
             onAllow = onGrantWriteSettings,
         )
@@ -440,6 +463,7 @@ private fun PermissionRow(
     title: String,
     desc: String,
     granted: Boolean,
+    actionLabel: String = "Allow",
     onAllow: () -> Unit,
 ) {
     Row(
@@ -472,7 +496,7 @@ private fun PermissionRow(
                 .padding(horizontal = 13.dp, vertical = 6.dp),
         ) {
             Text(
-                text = if (granted) "Active" else "Allow",
+                text = if (granted) "Active" else actionLabel,
                 color = if (granted) NullColors.PureWhite else NullColors.PureBlack,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,

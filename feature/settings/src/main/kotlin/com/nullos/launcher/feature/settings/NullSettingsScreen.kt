@@ -232,6 +232,8 @@ fun NullSettingsScreen(
 
         val activePerms = listOf(
             permissionState.hasNotificationAccess,
+            permissionState.hasDndAccess,
+            permissionState.hasShizukuAccess,
             permissionState.hasWallpaperBlurAccess,
             permissionState.hasLocationPermission,
             permissionState.hasWriteSettings,
@@ -240,7 +242,7 @@ fun NullSettingsScreen(
         SettingsRow(
             icon = Icons.Rounded.NotificationsNone,
             title = "Permissions",
-            subtitle = "$activePerms / 4 active",
+            subtitle = "$activePerms / 6 active",
             onClick = onOpenPermissions,
         )
 
