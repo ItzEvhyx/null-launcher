@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -92,21 +93,51 @@ class LauncherViewModel @Inject constructor(
                 .sortedBy { it.favoriteRank }
                 .take(NullPreferences.MAX_FAVORITES)
         }
+        // Ignore launchCount-only DB mutations so launching an app NEVER recomposes the Home favorites list!
+        .distinctUntilChanged { old, new ->
+            old.size == new.size && old.indices.all { i ->
+                old[i].key.stableId == new[i].key.stableId &&
+                    old[i].displayLabel == new[i].displayLabel &&
+                    old[i].favoriteRank == new[i].favoriteRank
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val hiddenApps: StateFlow<List<AppEntry>> = allApps
         .map { apps -> apps.filter { it.isHidden } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .distinctUntilChanged { old, new ->
+            old.size == new.size && old.indices.all { i ->
+                old[i].key.stableId == new[i].key.stableId && old[i].displayLabel == new[i].displayLabel
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val pinnedDockApps: StateFlow<List<AppEntry>> = allApps
         .map { apps -> resolvePinnedDockApps(apps) }
+        .distinctUntilChanged { old, new ->
+            old.size == new.size && old.indices.all { i ->
+                old[i].key.stableId == new[i].key.stableId && old[i].displayLabel == new[i].displayLabel
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val alphabetIndex: StateFlow<AlphabetIndex> = allApps
         .map { apps -> buildAlphabetIndex(apps.filter { !it.isHidden }) }
+        // Keep hot across app switches (Eagerly) & ignore launchCount-only updates!
+        .distinctUntilChanged { old, new ->
+            old.letters == new.letters &&
+                old.buckets.size == new.buckets.size &&
+                old.buckets.indices.all { bi ->
+                    val ob = old.buckets[bi].apps
+                    val nb = new.buckets[bi].apps
+                    ob.size == nb.size && ob.indices.all { ai ->
+                        ob[ai].key.stableId == nb[ai].key.stableId && ob[ai].displayLabel == nb[ai].displayLabel
+                    }
+                }
+        }
         .stateIn(
             viewModelScope,
-            SharingStarted.WhileSubscribed(5_000),
+            SharingStarted.Eagerly,
             AlphabetIndex(emptyList(), emptyList(), emptyList()),
         )
 
@@ -159,8 +190,8 @@ class LauncherViewModel @Inject constructor(
     }
 
     fun onHostResumed() {
-        // Defer background status sync until Android's 120Hz Home-return transition completes!
-        refreshSystemState(fullReload = false, resumeDeferMs = 200L)
+        // Defer background status sync until Android's 120Hz Home-return transition & status-bar hide settle!
+        refreshSystemState(fullReload = false, resumeDeferMs = 550L)
     }
 
     fun onHomeIntentReceived() {
@@ -290,7 +321,12 @@ class LauncherViewModel @Inject constructor(
 
     fun launchApp(key: ComponentKey, anchorView: View? = null, sourceBounds: Rect? = null) {
         if (launcherAppsBridge.launchApp(key, anchorView, sourceBounds)) {
-            viewModelScope.launch(Dispatchers.IO) { appCatalogRepository.recordLaunch(key) }
+            // Defer Room launch-count write until after the launch transition finishes so Room never triggers
+            // a UI-thread recomposition mid-launch!
+            viewModelScope.launch(Dispatchers.IO) {
+                delay(700L)
+                appCatalogRepository.recordLaunch(key)
+            }
         }
     }
 

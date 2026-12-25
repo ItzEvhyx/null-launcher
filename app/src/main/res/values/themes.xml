@@ -8,5 +8,19 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowAnimationStyle">@style/NullLauncherWindowAnimations</item>
+    </style>
+
+    <style name="NullLauncherWindowAnimations" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/null_app_open_enter</item>
+        <item name="android:activityOpenExitAnimation">@anim/null_app_open_exit</item>
+        <item name="android:activityCloseEnterAnimation">@anim/null_home_enter</item>
+        <item name="android:activityCloseExitAnimation">@anim/null_home_exit</item>
+        <item name="android:taskOpenEnterAnimation">@anim/null_app_open_enter</item>
+        <item name="android:taskOpenExitAnimation">@anim/null_app_open_exit</item>
+        <item name="android:taskToFrontEnterAnimation">@anim/null_home_enter</item>
+        <item name="android:taskToFrontExitAnimation">@anim/null_app_open_exit</item>
+        <item name="android:taskToBackEnterAnimation">@anim/null_home_enter</item>
+        <item name="android:taskToBackExitAnimation">@anim/null_home_exit</item>
     </style>
 </resources>

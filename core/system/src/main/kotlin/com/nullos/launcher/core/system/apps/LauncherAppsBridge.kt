@@ -145,8 +145,9 @@ class LauncherAppsBridge @Inject constructor(
     }
 
     /**
-     * Launches an app with Android's native icon-origin ClipReveal transition from the exact
-     * tapped icon bounds so apps smoothly expand out of their icon (zero abrupt pop-in!).
+     * Launches an app with a lightweight SurfaceFlinger GPU scale+fade Activity transition.
+     * Avoids Android 15 OEM WM Shell ClipReveal synchronization stalls (~250ms freeze + alpha ghosting)
+     * on third-party launchers so apps open immediately and smoothly at 120Hz.
      */
     fun launchApp(
         key: ComponentKey,
@@ -155,29 +156,13 @@ class LauncherAppsBridge @Inject constructor(
     ): Boolean {
         val raw = synchronized(appLookup) { appLookup[key.stableId] } ?: return false
         return runCatching {
-            val opts = if (anchorView != null && sourceBounds != null && sourceBounds.width() > 0 && sourceBounds.height() > 0) {
-                val viewLoc = IntArray(2)
-                anchorView.getLocationOnScreen(viewLoc)
-                val localLeft = (sourceBounds.left - viewLoc[0]).coerceAtLeast(0)
-                val localTop = (sourceBounds.top - viewLoc[1]).coerceAtLeast(0)
-                runCatching {
-                    ActivityOptions.makeClipRevealAnimation(
-                        anchorView,
-                        localLeft,
-                        localTop,
-                        sourceBounds.width(),
-                        sourceBounds.height(),
-                    ).toBundle()
-                }.getOrElse {
-                    ActivityOptions.makeScaleUpAnimation(
-                        anchorView,
-                        localLeft,
-                        localTop,
-                        sourceBounds.width(),
-                        sourceBounds.height(),
-                    ).toBundle()
-                }
-            } else null
+            val opts = runCatching {
+                ActivityOptions.makeCustomAnimation(
+                    context,
+                    com.nullos.launcher.core.system.R.anim.null_app_open_enter,
+                    com.nullos.launcher.core.system.R.anim.null_app_open_exit,
+                ).toBundle()
+            }.getOrNull()
             launcherApps.startMainActivity(raw.componentName, raw.userHandle, sourceBounds, opts)
             true
         }.getOrElse {
@@ -185,7 +170,14 @@ class LauncherAppsBridge @Inject constructor(
                 val intent = context.packageManager.getLaunchIntentForPackage(raw.componentName.packageName)
                 if (intent != null) {
                     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(intent)
+                    val opts = runCatching {
+                        ActivityOptions.makeCustomAnimation(
+                            context,
+                            com.nullos.launcher.core.system.R.anim.null_app_open_enter,
+                            com.nullos.launcher.core.system.R.anim.null_app_open_exit,
+                        ).toBundle()
+                    }.getOrNull()
+                    context.startActivity(intent, opts)
                     true
                 } else false
             }.getOrDefault(false)

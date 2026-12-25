@@ -39,14 +39,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.nullos.launcher.core.designsystem.theme.NullColors
 import com.nullos.launcher.core.designsystem.theme.NullTheme
 import com.nullos.launcher.feature.home.ActiveSheet
@@ -130,6 +133,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private var currentStatusBarHidden: Boolean? = null
+    private val systemStatusBarAnimating = MutableStateFlow(false)
 
     private fun applyImmersiveStatusBar(hideSystemStatusBar: Boolean) {
         if (currentStatusBarHidden == hideSystemStatusBar) return
@@ -271,6 +275,17 @@ class MainActivity : ComponentActivity() {
             window.attributes = lp
         }
 
+        // Android 14+ (API 34+): SurfaceFlinger GPU scale+fade entrance (0 Compose frames, 0 BufferQueue stalls!)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching {
+                overrideActivityTransition(
+                    OVERRIDE_TRANSITION_OPEN,
+                    com.nullos.launcher.core.system.R.anim.null_home_enter,
+                    0,
+                )
+            }
+        }
+
         ContextCompat.registerReceiver(
             this,
             unlockReceiver,
@@ -278,10 +293,39 @@ class MainActivity : ComponentActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
 
+        // Hide custom top strip ONLY while Android's system status bar is visibly animating out on app exit
+        // (eliminates overlapping double-clock without firing per-frame Compose updates!).
+        ViewCompat.setWindowInsetsAnimationCallback(
+            window.decorView,
+            object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                override fun onStart(
+                    animation: WindowInsetsAnimationCompat,
+                    bounds: WindowInsetsAnimationCompat.BoundsCompat,
+                ): WindowInsetsAnimationCompat.BoundsCompat {
+                    if (animation.typeMask and WindowInsetsCompat.Type.statusBars() != 0) {
+                        systemStatusBarAnimating.value = true
+                    }
+                    return bounds
+                }
+
+                override fun onProgress(
+                    insets: WindowInsetsCompat,
+                    runningAnimations: MutableList<WindowInsetsAnimationCompat>,
+                ): WindowInsetsCompat = insets
+
+                override fun onEnd(animation: WindowInsetsAnimationCompat) {
+                    if (animation.typeMask and WindowInsetsCompat.Type.statusBars() != 0) {
+                        systemStatusBarAnimating.value = false
+                    }
+                }
+            },
+        )
+
         setContent {
             NullTheme {
                 NullLauncherRoot(
                     viewModel = viewModel,
+                    systemStatusBarAnimatingFlow = systemStatusBarAnimating,
                     onRequestDefaultHome = {
                         defaultHomeLauncher.launch(viewModel.createDefaultHomeIntent())
                     },
@@ -330,6 +374,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun NullLauncherRoot(
     viewModel: LauncherViewModel,
+    systemStatusBarAnimatingFlow: MutableStateFlow<Boolean>,
     onRequestDefaultHome: () -> Unit,
     onRequestLocationPermission: () -> Unit,
     onRequestPhoneStatePermission: () -> Unit,
@@ -341,31 +386,34 @@ private fun NullLauncherRoot(
     onImmersiveStatusBarChanged: (Boolean) -> Unit,
     onOverlayBlurChanged: (Boolean) -> Unit,
 ) {
-    val prefs by viewModel.preferences.collectAsStateWithLifecycle()
-    val allApps by viewModel.allApps.collectAsStateWithLifecycle()
-    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
-    val pinnedDockApps by viewModel.pinnedDockApps.collectAsStateWithLifecycle()
-    val hiddenApps by viewModel.hiddenApps.collectAsStateWithLifecycle()
-    val alphabetIndex by viewModel.alphabetIndex.collectAsStateWithLifecycle()
-    val weather by viewModel.weather.collectAsStateWithLifecycle()
-    val mediaState by viewModel.mediaState.collectAsStateWithLifecycle()
-    val albumArt by viewModel.albumArt.collectAsStateWithLifecycle()
-    val blurredWallpaper by viewModel.blurredWallpaper.collectAsStateWithLifecycle()
-    val wallpaperPalette by viewModel.wallpaperPalette.collectAsStateWithLifecycle()
-    val githubContributions by viewModel.githubContributions.collectAsStateWithLifecycle()
-    val notifications by viewModel.notifications.collectAsStateWithLifecycle()
-    val notificationSmallIcons by viewModel.notificationSmallIcons.collectAsStateWithLifecycle()
-    val notificationLargeIcons by viewModel.notificationLargeIcons.collectAsStateWithLifecycle()
-    val notificationPictures by viewModel.notificationPictures.collectAsStateWithLifecycle()
-    val controlState by viewModel.controlState.collectAsStateWithLifecycle()
-    val controlNotice by viewModel.controlNotice.collectAsStateWithLifecycle()
-    val permissionState by viewModel.permissionState.collectAsStateWithLifecycle()
-    val browsers by viewModel.browsers.collectAsStateWithLifecycle()
-    val musicApps by viewModel.musicApps.collectAsStateWithLifecycle()
-    val routeOverride by viewModel.routeOverride.collectAsStateWithLifecycle()
-    val skippedDefaultHome by viewModel.skippedDefaultHome.collectAsStateWithLifecycle()
-    val unlockRippleNonce by viewModel.unlockRippleNonce.collectAsStateWithLifecycle()
-    val externalSheetRequest by viewModel.externalSheetRequest.collectAsStateWithLifecycle()
+    // Keep launcher-lifetime StateFlows attached across ON_STOP <-> ON_START (collectAsState) so
+    // swiping up from an app NEVER cancels & respawns 25 coroutine collectors on the resume frame!
+    val prefs by viewModel.preferences.collectAsState()
+    val allApps by viewModel.allApps.collectAsState()
+    val favorites by viewModel.favorites.collectAsState()
+    val pinnedDockApps by viewModel.pinnedDockApps.collectAsState()
+    val hiddenApps by viewModel.hiddenApps.collectAsState()
+    val alphabetIndex by viewModel.alphabetIndex.collectAsState()
+    val weather by viewModel.weather.collectAsState()
+    val mediaState by viewModel.mediaState.collectAsState()
+    val albumArt by viewModel.albumArt.collectAsState()
+    val blurredWallpaper by viewModel.blurredWallpaper.collectAsState()
+    val wallpaperPalette by viewModel.wallpaperPalette.collectAsState()
+    val githubContributions by viewModel.githubContributions.collectAsState()
+    val notifications by viewModel.notifications.collectAsState()
+    val notificationSmallIcons by viewModel.notificationSmallIcons.collectAsState()
+    val notificationLargeIcons by viewModel.notificationLargeIcons.collectAsState()
+    val notificationPictures by viewModel.notificationPictures.collectAsState()
+    val controlState by viewModel.controlState.collectAsState()
+    val controlNotice by viewModel.controlNotice.collectAsState()
+    val permissionState by viewModel.permissionState.collectAsState()
+    val browsers by viewModel.browsers.collectAsState()
+    val musicApps by viewModel.musicApps.collectAsState()
+    val routeOverride by viewModel.routeOverride.collectAsState()
+    val skippedDefaultHome by viewModel.skippedDefaultHome.collectAsState()
+    val unlockRippleNonce by viewModel.unlockRippleNonce.collectAsState()
+    val externalSheetRequest by viewModel.externalSheetRequest.collectAsState()
+    val systemStatusBarAnimating by systemStatusBarAnimatingFlow.collectAsState()
 
     // Memoize all 45+ Home callbacks ONCE so recompositions NEVER invalidate Compose skipping!
     val homeActions = remember(
@@ -594,6 +642,7 @@ private fun NullLauncherRoot(
                         musicApps = musicApps,
                         weLifePackage = viewModel.weLifePackage,
                         unlockRippleNonce = unlockRippleNonce,
+                        systemStatusBarAnimating = systemStatusBarAnimating,
                         externalSheetRequest = externalSheetRequest,
                     ),
                     homeResetEvents = viewModel.homeResetEvents,

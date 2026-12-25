@@ -91,6 +91,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -162,6 +163,7 @@ data class NullHomeUiState(
     val musicApps: List<MusicApp>,
     val weLifePackage: String,
     val unlockRippleNonce: Int,
+    val systemStatusBarAnimating: Boolean = false,
     val externalSheetRequest: ActiveSheet,
 )
 
@@ -277,8 +279,13 @@ fun NullHomeScreen(
         label = "liveWallpaperBlurAlpha",
     )
 
-    var lastDownX by remember { mutableStateOf(0f) }
-    var rootWidthPx by remember { mutableStateOf(1080f) }
+    // Non-snapshot coordinate holders: updated in onGloballyPositioned / pointerInput without triggering recomposition!
+    val homeCoords = remember {
+        object {
+            var lastDownX = 0f
+            var rootWidthPx = 1080f
+        }
+    }
     val isTouchingFavoritesList = remember { mutableStateOf(false) }
     var draggedFavKey by remember { mutableStateOf<String?>(null) }
     var draggedFavOffsetY by remember { mutableFloatStateOf(0f) }
@@ -292,7 +299,7 @@ fun NullHomeScreen(
                     if (overscrollY > 82f) {
                         overscrollY = 0f
                         heldAppKey = null
-                        activeShade = if (lastDownX < rootWidthPx * 0.5f) {
+                        activeShade = if (homeCoords.lastDownX < homeCoords.rootWidthPx * 0.5f) {
                             ShadeMode.NOTIFICATIONS
                         } else {
                             ShadeMode.CONTROL_CENTER
@@ -315,14 +322,14 @@ fun NullHomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(NullColors.HomeWallpaperScrim)
-            .onGloballyPositioned { rootWidthPx = it.size.width.toFloat().coerceAtLeast(1f) }
+            .onGloballyPositioned { homeCoords.rootWidthPx = it.size.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     if (isOverlayOpenState.value || isDraggingFavoriteState.value) return@awaitEachGesture
                     // Never interfere with Android's bottom gesture navigation / Recents swipe-up zone
                     if (down.position.y > size.height - 150f) return@awaitEachGesture
-                    lastDownX = down.position.x
+                    homeCoords.lastDownX = down.position.x
                     val startX = down.position.x
                     val startY = down.position.y
                     val isNearRightEdge = startX > size.width - 115f
@@ -376,11 +383,12 @@ fun NullHomeScreen(
             )
         }
 
-        // HOME LAYER — Smooth depth push-back + zero per-frame Modifier.blur() GPU overhead!
+        // HOME LAYER — Smooth depth push-back with ModulateAlpha (ZERO offscreen FBO, ZERO resume frame churn!)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
                     val s = homeScaleState.value
                     scaleX = s
                     scaleY = s
@@ -415,16 +423,22 @@ fun NullHomeScreen(
                     .fillMaxSize()
                     .navigationBarsPadding(),
             ) {
-                // Flush right inside the top 36dp cutout status band; yield to system bar while a ModalBottomSheet dialog is open
+                // Flush right inside the top 36dp cutout status band; yield while OS status bar animates out (zero double-clock!)
                 if (state.preferences.immersiveTopSwipeOverride && activeSheet == ActiveSheet.NONE) {
-                    NullMinimalTopStrip(
-                        use24HourClock = state.preferences.use24HourClock,
-                        notifications = state.notifications,
-                        smallIcons = state.notificationSmallIcons,
-                        controlState = state.controlState,
-                        onOpenNotifications = { activeShade = ShadeMode.NOTIFICATIONS },
-                        onOpenControlCenter = { activeShade = ShadeMode.CONTROL_CENTER },
-                    )
+                    Box(
+                        modifier = Modifier.graphicsLayer {
+                            alpha = if (state.systemStatusBarAnimating) 0f else 1f
+                        },
+                    ) {
+                        NullMinimalTopStrip(
+                            use24HourClock = state.preferences.use24HourClock,
+                            notifications = state.notifications,
+                            smallIcons = state.notificationSmallIcons,
+                            controlState = state.controlState,
+                            onOpenNotifications = { activeShade = ShadeMode.NOTIFICATIONS },
+                            onOpenControlCenter = { activeShade = ShadeMode.CONTROL_CENTER },
+                        )
+                    }
                 } else {
                     Spacer(modifier = Modifier.height(36.dp))
                 }
@@ -675,8 +689,12 @@ fun NullHomeScreen(
 
         // Visible Idle Right-Edge Wave Scrubber Alphabet Column — tap or slide any letter to activate immediately!
         if (!showSearchOverlay && activeShade == null && activeSheet == ActiveSheet.NONE) {
-            var edgeStripTopInRoot by remember { mutableStateOf(0f) }
-            var edgeStripHeightPx by remember { mutableStateOf(1f) }
+            val edgeStripMetrics = remember {
+                object {
+                    var topInRoot = 0f
+                    var heightPx = 1f
+                }
+            }
             val lettersCountState = rememberUpdatedState(state.alphabetIndex.letters.size)
             Box(
                 modifier = Modifier
@@ -685,15 +703,15 @@ fun NullHomeScreen(
                     .width(48.dp)
                     .systemGestureExclusion()
                     .onGloballyPositioned { coords ->
-                        edgeStripTopInRoot = coords.positionInRoot().y
-                        edgeStripHeightPx = coords.size.height.toFloat().coerceAtLeast(1f)
+                        edgeStripMetrics.topInRoot = coords.positionInRoot().y
+                        edgeStripMetrics.heightPx = coords.size.height.toFloat().coerceAtLeast(1f)
                     }
                     .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            val initialRootY = edgeStripTopInRoot + down.position.y
+                            val initialRootY = edgeStripMetrics.topInRoot + down.position.y
                             val count = lettersCountState.value.coerceAtLeast(1)
-                            val idx = ((down.position.y / edgeStripHeightPx) * count).toInt().coerceIn(0, count - 1)
+                            val idx = ((down.position.y / edgeStripMetrics.heightPx) * count).toInt().coerceIn(0, count - 1)
                             down.consume()
                             heldAppKey = null
                             waveInitialIndex = idx
@@ -709,7 +727,7 @@ fun NullHomeScreen(
                                     break
                                 }
                                 change.consume()
-                                edgeScrubRootY = edgeStripTopInRoot + change.position.y
+                                edgeScrubRootY = edgeStripMetrics.topInRoot + change.position.y
                             }
                             edgeScrubRootY = null
                         }
@@ -1229,24 +1247,25 @@ private fun FavoriteAppRow(
         }
     }
 
-    // Exact screen Rect of the circular icon for Android 15 native icon-origin ClipReveal launch animation
-    var iconScreenBounds by remember(app.key.stableId) { mutableStateOf<Rect?>(null) }
+    // Non-snapshot screen Rect holder so onGloballyPositioned NEVER causes recomposition on resume!
+    val iconBoundsHolder = remember(app.key.stableId) {
+        object { var rect: Rect? = null }
+    }
 
-    // Tactile press-down squish + bright launch-pop highlight ring — 100% Draw/Layer phase (ZERO recompositions!)
+    // Crisp tactile press-down squish + luminous white ring on ACTION_DOWN;
+    // zero post-launch Animatable loops so SurfaceFlinger's open transition NEVER stalls DequeueBuffer!
     val iconInteraction = remember { MutableInteractionSource() }
     val isPressed by iconInteraction.collectIsPressedAsState()
     val pressProgressState = animateFloatAsState(
         targetValue = if (isPressed) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 780f),
+        animationSpec = tween(durationMillis = 75, easing = FastOutSlowInEasing),
         label = "favIconPressProg",
     )
     val pressScaleState = animateFloatAsState(
-        targetValue = if (isPressed) 0.85f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 780f),
+        targetValue = if (isPressed) 0.86f else 1f,
+        animationSpec = tween(durationMillis = 75, easing = FastOutSlowInEasing),
         label = "favIconPress",
     )
-    val launchPop = remember { Animatable(1f) }
-    val highlightAlpha = remember { Animatable(0f) }
 
     Column(
         modifier = modifier
@@ -1263,7 +1282,7 @@ private fun FavoriteAppRow(
                     val rowBgAlpha = when {
                         isDragging -> 0.16f
                         isHeld -> 0.09f
-                        else -> (pressProgressState.value * 0.08f).coerceAtLeast(highlightAlpha.value * 0.14f)
+                        else -> pressProgressState.value * 0.10f
                     }
                     if (rowBgAlpha > 0.002f) {
                         drawRect(Color.White.copy(alpha = rowBgAlpha))
@@ -1294,7 +1313,7 @@ private fun FavoriteAppRow(
                             val win = coords.boundsInWindow()
                             val loc = IntArray(2)
                             view.getLocationOnScreen(loc)
-                            iconScreenBounds = Rect(
+                            iconBoundsHolder.rect = Rect(
                                 (win.left + loc[0]).roundToInt(),
                                 (win.top + loc[1]).roundToInt(),
                                 (win.right + loc[0]).roundToInt(),
@@ -1302,20 +1321,19 @@ private fun FavoriteAppRow(
                             )
                         }
                         .graphicsLayer {
-                            val s = pressScaleState.value * launchPop.value
+                            val s = pressScaleState.value
                             scaleX = s
                             scaleY = s
                         }
                         .clip(CircleShape)
                         .drawWithContent {
                             val p = pressProgressState.value
-                            val h = highlightAlpha.value
-                            val fillAlpha = (p * 0.22f + h * 0.30f).coerceIn(0f, 0.45f)
+                            val fillAlpha = (p * 0.28f).coerceIn(0f, 0.35f)
                             if (fillAlpha > 0.004f) {
                                 drawCircle(Color.White.copy(alpha = fillAlpha))
                             }
                             drawContent()
-                            val ringAlpha = (p * 0.78f).coerceAtLeast(h * 0.95f)
+                            val ringAlpha = p * 0.90f
                             if (ringAlpha > 0.01f) {
                                 val strokePx = 1.6.dp.toPx()
                                 drawCircle(
@@ -1333,19 +1351,8 @@ private fun FavoriteAppRow(
                                     onClearHold()
                                 } else {
                                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                    scope.launch {
-                                        launchPop.snapTo(1.16f)
-                                        launchPop.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 620f))
-                                    }
-                                    scope.launch {
-                                        highlightAlpha.snapTo(1f)
-                                        highlightAlpha.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
-                                    }
-                                    scope.launch {
-                                        // 2 frames at 120Hz so the luminous pop + ring visibly lands before OS ClipReveal blooms
-                                        delay(28L)
-                                        onLaunchApp(view, iconScreenBounds)
-                                    }
+                                    // Instant 0ms launch — zero post-click animation frames fighting OS transition!
+                                    onLaunchApp(view, iconBoundsHolder.rect)
                                 }
                             },
                             onLongClick = {

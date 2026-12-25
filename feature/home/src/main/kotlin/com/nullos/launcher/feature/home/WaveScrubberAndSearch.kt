@@ -12,6 +12,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -79,7 +80,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -215,7 +218,7 @@ fun WaveAlphabetScrubberOverlay(
                 .fillMaxSize()
                 .padding(top = 12.dp, bottom = 84.dp),
         ) {
-            // Dedicated Top Pinned Dock Row (Camera · AI Gallery · Phone · Messages) spanning full width above letter!
+            // Dedicated Uncontained Pinned Apps Row (Camera · AI Gallery · Phone · Messages) + subtle label & dashed divider!
             if (pinnedDockApps.isNotEmpty()) {
                 PinnedDockAppsRow(
                     apps = pinnedDockApps,
@@ -225,7 +228,7 @@ fun WaveAlphabetScrubberOverlay(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp)
-                        .padding(bottom = 18.dp),
+                        .padding(bottom = 12.dp),
                 )
             }
 
@@ -295,7 +298,7 @@ fun WaveAlphabetScrubberOverlay(
                 .align(Alignment.TopEnd)
                 .fillMaxHeight()
                 .width(72.dp)
-                .padding(top = if (pinnedDockApps.isNotEmpty()) 104.dp else 44.dp, bottom = 86.dp, end = 10.dp)
+                .padding(top = if (pinnedDockApps.isNotEmpty()) 134.dp else 44.dp, bottom = 86.dp, end = 10.dp)
                 .onGloballyPositioned { coords ->
                     railTopInRootState.floatValue = coords.positionInRoot().y
                     railHeightPxState.floatValue = coords.size.height.toFloat().coerceAtLeast(1f)
@@ -556,7 +559,7 @@ fun HybridSearchOverlay(
                     onLaunchApp = onLaunchApp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp),
+                        .padding(top = 2.dp, bottom = 4.dp),
                 )
             }
 
@@ -795,17 +798,47 @@ private fun PinnedDockAppsRow(
     onLaunchApp: (ComponentKey, View?, Rect?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    Column(
         modifier = modifier,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        apps.take(4).forEach { app ->
-            PinnedDockIconButton(
-                app = app,
-                getCachedIcon = getCachedIcon,
-                loadIcon = loadIcon,
-                onLaunch = { anchorView, bounds -> onLaunchApp(app.key, anchorView, bounds) },
+        Text(
+            text = "PINNED APPS",
+            color = Color.White.copy(alpha = 0.48f),
+            fontFamily = NullFonts.Mono,
+            fontWeight = FontWeight.Medium,
+            fontSize = 10.5.sp,
+            letterSpacing = 1.6.sp,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            apps.take(4).forEach { app ->
+                PinnedDockIconButton(
+                    app = app,
+                    getCachedIcon = getCachedIcon,
+                    loadIcon = loadIcon,
+                    onLaunch = { anchorView, bounds -> onLaunchApp(app.key, anchorView, bounds) },
+                )
+            }
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp)
+                .height(1.dp),
+        ) {
+            val dash = 5.dp.toPx()
+            val gap = 4.dp.toPx()
+            drawLine(
+                color = Color.White.copy(alpha = 0.22f),
+                start = Offset(0f, size.height * 0.5f),
+                end = Offset(size.width, size.height * 0.5f),
+                strokeWidth = 1.dp.toPx(),
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, gap), 0f),
             )
         }
     }
@@ -824,31 +857,32 @@ private fun PinnedDockIconButton(
     if (bmp == null) {
         LaunchedEffect(app.key.stableId) { bmp = loadIcon(app.key) }
     }
-    var iconBounds by remember(app.key.stableId) { mutableStateOf<Rect?>(null) }
+    val iconBoundsHolder = remember(app.key.stableId) {
+        object { var rect: Rect? = null }
+    }
 
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
     val pressProgressState = animateFloatAsState(
         targetValue = if (isPressed) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 780f),
+        animationSpec = tween(durationMillis = 75, easing = FastOutSlowInEasing),
         label = "dockPressProg",
     )
     val iconScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.86f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 780f),
+        animationSpec = tween(durationMillis = 75, easing = FastOutSlowInEasing),
         label = "dockIconPress",
     )
-    val launchPop = remember { Animatable(1f) }
-    val highlightAlpha = remember { Animatable(0f) }
 
+    // Uncontained circular app icon — crisp direct circle with press squish & luminous ring on press!
     Box(
         modifier = Modifier
-            .size(66.dp)
+            .size(58.dp)
             .onGloballyPositioned { coords ->
                 val win = coords.boundsInWindow()
                 val loc = IntArray(2)
                 view.getLocationOnScreen(loc)
-                iconBounds = Rect(
+                iconBoundsHolder.rect = Rect(
                     (win.left + loc[0]).roundToInt(),
                     (win.top + loc[1]).roundToInt(),
                     (win.right + loc[0]).roundToInt(),
@@ -856,22 +890,19 @@ private fun PinnedDockIconButton(
                 )
             }
             .graphicsLayer {
-                val s = iconScaleState.value * launchPop.value
+                val s = iconScaleState.value
                 scaleX = s
                 scaleY = s
             }
             .clip(CircleShape)
-            .background(Color(0x9E141416))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
             .drawWithContent {
                 val p = pressProgressState.value
-                val h = highlightAlpha.value
-                val fillAlpha = (p * 0.22f + h * 0.28f).coerceIn(0f, 0.42f)
+                val fillAlpha = (p * 0.28f).coerceIn(0f, 0.35f)
                 if (fillAlpha > 0.004f) {
                     drawCircle(Color.White.copy(alpha = fillAlpha))
                 }
                 drawContent()
-                val ringAlpha = (p * 0.80f).coerceAtLeast(h * 0.94f)
+                val ringAlpha = p * 0.90f
                 if (ringAlpha > 0.01f) {
                     val strokePx = 1.8.dp.toPx()
                     drawCircle(
@@ -886,32 +917,21 @@ private fun PinnedDockIconButton(
                 indication = null,
             ) {
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                scope.launch {
-                    launchPop.snapTo(1.15f)
-                    launchPop.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 620f))
-                }
-                scope.launch {
-                    highlightAlpha.snapTo(1f)
-                    highlightAlpha.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
-                }
-                scope.launch {
-                    delay(28L)
-                    onLaunch(view, iconBounds)
-                }
+                onLaunch(view, iconBoundsHolder.rect)
             },
         contentAlignment = Alignment.Center,
     ) {
         MonochromeCircleAppIcon(
             bitmap = bmp,
             fallbackLetter = app.displayLabel,
-            size = 54.dp,
+            size = 58.dp,
         )
     }
 }
 
 /**
  * Tactile app launch row shared across Wave Scrubber and Hybrid Search:
- * press-down squish + soft highlight + launch pop + exact screen-rect capture for smooth OS ClipReveal!
+ * press-down squish + soft highlight + instant 0ms app launch!
  */
 @Composable
 private fun TactileLaunchAppRow(
@@ -926,27 +946,27 @@ private fun TactileLaunchAppRow(
     if (bmp == null) {
         LaunchedEffect(app.key.stableId) { bmp = loadIcon(app.key) }
     }
-    var iconBounds by remember(app.key.stableId) { mutableStateOf<Rect?>(null) }
+    val iconBoundsHolder = remember(app.key.stableId) {
+        object { var rect: Rect? = null }
+    }
 
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
     val pressProgressState = animateFloatAsState(
         targetValue = if (isPressed) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 780f),
+        animationSpec = tween(durationMillis = 75, easing = FastOutSlowInEasing),
         label = "launchPressProg",
     )
     val rowScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.97f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 720f),
+        animationSpec = tween(durationMillis = 75, easing = FastOutSlowInEasing),
         label = "launchRowPress",
     )
     val iconScaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.86f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 780f),
+        animationSpec = tween(durationMillis = 75, easing = FastOutSlowInEasing),
         label = "launchIconPress",
     )
-    val launchPop = remember { Animatable(1f) }
-    val highlightAlpha = remember { Animatable(0f) }
 
     Row(
         modifier = Modifier
@@ -958,7 +978,7 @@ private fun TactileLaunchAppRow(
             }
             .clip(RoundedCornerShape(14.dp))
             .drawBehind {
-                val alpha = (pressProgressState.value * 0.11f).coerceAtLeast(highlightAlpha.value * 0.16f)
+                val alpha = pressProgressState.value * 0.12f
                 if (alpha > 0.002f) {
                     drawRect(Color.White.copy(alpha = alpha))
                 }
@@ -968,18 +988,7 @@ private fun TactileLaunchAppRow(
                 indication = null,
             ) {
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                scope.launch {
-                    launchPop.snapTo(1.15f)
-                    launchPop.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 620f))
-                }
-                scope.launch {
-                    highlightAlpha.snapTo(1f)
-                    highlightAlpha.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
-                }
-                scope.launch {
-                    delay(28L)
-                    onLaunch(view, iconBounds)
-                }
+                onLaunch(view, iconBoundsHolder.rect)
             }
             .padding(vertical = 5.dp, horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -992,7 +1001,7 @@ private fun TactileLaunchAppRow(
                     val win = coords.boundsInWindow()
                     val loc = IntArray(2)
                     view.getLocationOnScreen(loc)
-                    iconBounds = Rect(
+                    iconBoundsHolder.rect = Rect(
                         (win.left + loc[0]).roundToInt(),
                         (win.top + loc[1]).roundToInt(),
                         (win.right + loc[0]).roundToInt(),
@@ -1000,20 +1009,19 @@ private fun TactileLaunchAppRow(
                     )
                 }
                 .graphicsLayer {
-                    val s = iconScaleState.value * launchPop.value
+                    val s = iconScaleState.value
                     scaleX = s
                     scaleY = s
                 }
                 .clip(CircleShape)
                 .drawWithContent {
                     val p = pressProgressState.value
-                    val h = highlightAlpha.value
-                    val fillAlpha = (p * 0.22f + h * 0.28f).coerceIn(0f, 0.42f)
+                    val fillAlpha = (p * 0.28f).coerceIn(0f, 0.35f)
                     if (fillAlpha > 0.004f) {
                         drawCircle(Color.White.copy(alpha = fillAlpha))
                     }
                     drawContent()
-                    val ringAlpha = (p * 0.78f).coerceAtLeast(h * 0.92f)
+                    val ringAlpha = p * 0.90f
                     if (ringAlpha > 0.01f) {
                         val strokePx = 1.5.dp.toPx()
                         drawCircle(
