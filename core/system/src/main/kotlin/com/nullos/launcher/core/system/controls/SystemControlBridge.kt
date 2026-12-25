@@ -106,6 +106,10 @@ class SystemControlBridge @Inject constructor(
     @Volatile
     private var hotspotBroadcastActive: Boolean? = null
 
+    // Preserve user's Sound button state across Focus mode (Android ZenModeHelper maps external ringerMode -> SILENT)
+    @Volatile
+    private var soundOnBeforeFocus: Boolean? = null
+
     // Prevent self-triggered brightness/volume observers from running heavy refreshes mid-drag
     @Volatile
     private var suppressBrightnessObserverUntilMs: Long = 0L
@@ -329,7 +333,13 @@ class SystemControlBridge @Inject constructor(
         val dnd = runCatching {
             notificationManager.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
         }.getOrDefault(false)
-        val soundOn = audioManager.ringerMode == AudioManager.RINGER_MODE_NORMAL
+        val rawRingerMode = audioManager.ringerMode
+        val soundOn = if (dnd && rawRingerMode == AudioManager.RINGER_MODE_SILENT) {
+            // Focus/DND projects external ringerMode -> SILENT without disabling user's Sound preference
+            soundOnBeforeFocus ?: prev?.soundOn ?: true
+        } else {
+            rawRingerMode == AudioManager.RINGER_MODE_NORMAL
+        }
         val batPct = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
         val isCharging = runCatching { batteryManager.isCharging }.getOrDefault(false)
 
@@ -823,13 +833,52 @@ class SystemControlBridge @Inject constructor(
     fun toggleDnd() {
         val next = !_controlState.value.dndEnabled
         if (notificationManager.isNotificationPolicyAccessGranted) {
+            val prevSoundOn = _controlState.value.soundOn
+            val prevMusicVol = runCatching {
+                audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            }.getOrDefault(-1)
+
             runCatching {
-                notificationManager.setInterruptionFilter(
-                    if (next) NotificationManager.INTERRUPTION_FILTER_PRIORITY
-                    else NotificationManager.INTERRUPTION_FILTER_ALL
+                if (next) {
+                    soundOnBeforeFocus = prevSoundOn
+                    // Guarantee Focus mode NEVER mutes media/music, alarms, or system sounds while studying/working!
+                    val existing = notificationManager.notificationPolicy
+                    val preservedCategories = existing.priorityCategories or
+                        NotificationManager.Policy.PRIORITY_CATEGORY_MEDIA or
+                        NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS or
+                        NotificationManager.Policy.PRIORITY_CATEGORY_SYSTEM
+                    notificationManager.setNotificationPolicy(
+                        NotificationManager.Policy(
+                            preservedCategories,
+                            existing.priorityCallSenders,
+                            existing.priorityMessageSenders,
+                            existing.suppressedVisualEffects,
+                        )
+                    )
+                    notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                    // Ensure STREAM_MUSIC stays unmuted at its exact pre-Focus volume
+                    if (audioManager.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                        audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                    }
+                    if (prevMusicVol > 0 && audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
+                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, prevMusicVol, 0)
+                    }
+                } else {
+                    notificationManager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+                    if (soundOnBeforeFocus == false) {
+                        audioManager.ringerMode = AudioManager.RINGER_MODE_VIBRATE
+                    }
+                    soundOnBeforeFocus = null
+                }
+            }
+            // Keep Sound button state untouched when toggling Focus mode!
+            _controlState.update {
+                it.copy(
+                    dndEnabled = next,
+                    focusModeEnabled = next,
+                    soundOn = prevSoundOn,
                 )
             }
-            _controlState.update { it.copy(dndEnabled = next, focusModeEnabled = next) }
         } else {
             postNotice(
                 message = "Allow Focus access for 1-tap toggle",
@@ -841,6 +890,9 @@ class SystemControlBridge @Inject constructor(
 
     fun toggleSoundMode() {
         val nextSoundOn = !_controlState.value.soundOn
+        if (_controlState.value.dndEnabled) {
+            soundOnBeforeFocus = nextSoundOn
+        }
         runCatching {
             audioManager.ringerMode = if (nextSoundOn) {
                 AudioManager.RINGER_MODE_NORMAL

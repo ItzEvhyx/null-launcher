@@ -298,7 +298,7 @@ fun WaveAlphabetScrubberOverlay(
                 .align(Alignment.TopEnd)
                 .fillMaxHeight()
                 .width(72.dp)
-                .padding(top = if (pinnedDockApps.isNotEmpty()) 134.dp else 44.dp, bottom = 86.dp, end = 10.dp)
+                .padding(top = if (pinnedDockApps.isNotEmpty()) 124.dp else 44.dp, bottom = 86.dp, end = 10.dp)
                 .onGloballyPositioned { coords ->
                     railTopInRootState.floatValue = coords.positionInRoot().y
                     railHeightPxState.floatValue = coords.size.height.toFloat().coerceAtLeast(1f)
@@ -877,7 +877,7 @@ private fun PinnedDockIconButton(
     // Uncontained circular app icon — crisp direct circle with press squish & luminous ring on press!
     Box(
         modifier = Modifier
-            .size(58.dp)
+            .size(48.dp)
             .onGloballyPositioned { coords ->
                 val win = coords.boundsInWindow()
                 val loc = IntArray(2)
@@ -924,7 +924,7 @@ private fun PinnedDockIconButton(
         MonochromeCircleAppIcon(
             bitmap = bmp,
             fallbackLetter = app.displayLabel,
-            size = 58.dp,
+            size = 48.dp,
         )
     }
 }
